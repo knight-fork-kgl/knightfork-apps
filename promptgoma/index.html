@@ -125,6 +125,8 @@
   .rand-btn:active { background: #ffb340; color: #231a05; }
   #stadium-box { position: relative; margin-top: 8px; }
   canvas#stage { width: 100%; display: block; border-radius: 16px; background: #0c1020; }
+  /* v27: 発射フェーズ中はキャンバス上のドラッグでページがスクロールしないようにする */
+  canvas#stage.sling-lock { touch-action: none; }
   /* 3D描画レイヤー（v7）: 2Dキャンバスの上に重ね、コマ本体だけを Three.js で描く */
   canvas#stage3d {
     position: absolute; inset: 0; width: 100%; height: 100%; display: block;
@@ -4926,6 +4928,26 @@ window.__pgV26 = {
   }
 };
 
+// ---- v27 検証用フック: 開始タイミング（プレイヤー主導）／スクロールロック／矢印アニメーション ----
+window.__pgV27 = {
+  version: "v27",
+  launchState: () => (battle.state === "launch" && battle.launch) ? {
+    launched: battle.launch.launched.slice(),
+    waitPlayer: !!battle.launch.waitPlayer,
+    autoLaunch: !!battle.autoLaunch,
+    p1AutoAt: battle.launch.p1AutoAt,
+    phaseT: Math.round(battle.phaseT * 100) / 100,
+    arrows: battle.launch.arrows.map(a => a ? {
+      color: a.color, len: Math.round(a.len),
+      flow: (a.flow !== undefined ? +a.flow.toFixed(2) : null),
+      pulse: (a.pulse !== undefined ? +a.pulse.toFixed(3) : null)
+    } : null),
+    touchAction: getComputedStyle(cv).touchAction,
+    slingLock: cv.classList.contains("sling-lock")
+  } : null,
+  stageTouchAction: () => getComputedStyle(cv).touchAction
+};
+
 // ランダムな重ね合わせ（日本語3語、重複なし）を丸ごと作る（v10.2で3語に統一）
 function randomComboWords(forceN) {
   const n = forceN || 3;
@@ -5285,6 +5307,10 @@ function startBattle() {
   if (curMode === "tourney" && tourney.finished) { resetTourney(); renderTourneyBox(); }
   // v12: CPU 系モード（VS COM／連勝／お題／大会）では、相手をモードごとの作り方で用意する
   battle.mode = curMode;
+  // v27: ?auto=1 の自動対戦だけは発射も自動のまま（開始タイミングの例外）。
+  //      UI から始めた対戦は、プレイヤーが引っ張って離すまで始まらない
+  battle.autoLaunch = !!window.__pgNextBattleAuto;
+  window.__pgNextBattleAuto = false;
   let cpuStats = null, cpuWords = null;
   if (CPU_MODES[curMode]) { const c = makeModeCpu(); if (c) { cpuStats = c.stats; cpuWords = c.words; } }
   const srcStats = [curStats[0], cpuStats || curStats[1]];
@@ -5359,8 +5385,10 @@ function showVS() {
 }
 // 発射（v26）: 引っ張って離すスリングショット式。両コマは発射台（左右の定位置）に置かれ、
 // P1 はプレイヤーが自分のコマを引っ張って放つ（赤い矢印で向きと強さが見える）。
-// P2（COM）は少し遅れて自動で放つ（青い矢印が一瞬見えてから飛ぶ）。
-// プレイヤーが放たない場合は制限時間で自動発射する（対戦が止まらないため）
+// v27: プレイヤー対戦では、プレイヤーが離した瞬間が開始の合図。COM はそれまで待機し
+//      （青い矢印も出さない）、プレイヤーの発射後に青い矢印を見せて少し遅れて発射する。
+//      自動対戦（?auto=1）だけは従来どおり両方とも自動で発射する。
+//      プレイヤーが放たない場合の自動発射は 30 秒に延ばした（勝手に始まらないことを優先）
 function beginLaunch() {
   document.getElementById("vs-overlay").style.display = "none";
   battle.state = "launch"; battle.phaseT = 0;
@@ -5374,16 +5402,19 @@ function beginLaunch() {
     launched: [false, false],
     launchT: [-9, -9],
     p2Plan: null,               // COM の発射計画 {vx, vy, pull}
-    p1AutoAt: 6.0,              // プレイヤーが放たない場合の自動発射時刻
-    arrows: [null, null]        // 表示中の矢印 {ang, len, color, power}
+    waitPlayer: !battle.autoLaunch, // v27: プレイヤーの発射まで COM を待たせるか
+    p1AutoAt: battle.autoLaunch ? 6.0 : 30.0, // プレイヤーが放たない場合の自動発射時刻
+    arrows: [null, null]        // 表示中の矢印 {ang, len, color, power, flow, pulse}
   };
   battle.bumperHits = 0;
+  cv.classList.add("sling-lock"); // v27: 発射中はキャンバス上のドラッグで画面がスクロールしない
   const hint = document.getElementById("launch-hint");
   if (hint) hint.style.display = "block";
   AU.spinUp();
 }
 function beginFight() {
   battle.state = "fight"; battle.t = 0;
+  cv.classList.remove("sling-lock"); // v27: 対戦が始まったら通常のスクロールに戻す
   const hint = document.getElementById("launch-hint");
   if (hint) hint.style.display = "none";
   if (window.PG3D && PG3D.setLaunchArrows) { try { PG3D.setLaunchArrows([]); } catch (e) { /* 3Dが無くても続行 */ } }
@@ -5451,6 +5482,19 @@ document.getElementById("btn-battle").addEventListener("click", startBattle);
   };
   el.addEventListener("pointerup", release);
   el.addEventListener("pointercancel", () => { pid = null; if (battle.launch) battle.launch.drag = null; });
+  // v27: タッチの保険。touch-action:none（sling-lock）が正だが、効かない環境でも
+  //      引っ張り中にページがスクロールしないよう、ドラッグ中は touchmove を止める。
+  //      発射フェーズ以外・ドラッグ以外のタッチは止めない（通常のスクロールを妨げない）
+  el.addEventListener("touchstart", (e) => {
+    if (battle.state !== "launch" || !battle.launch || battle.launch.launched[0]) return;
+    const t = battle.tops[0];
+    if (!t || !e.touches || !e.touches[0]) return;
+    const w = toWorld(e.touches[0]);
+    if (Math.hypot(w.x - t.x, w.y - t.y) <= t.r + 52) e.preventDefault();
+  }, { passive: false });
+  el.addEventListener("touchmove", (e) => {
+    if (battle.state === "launch" && battle.launch && battle.launch.drag) e.preventDefault();
+  }, { passive: false });
 })();
 
 // ---- 重ねた物の「壊れる」仕組み（v9） ----
@@ -6556,6 +6600,7 @@ function showFinishCall() {
 }
 function showResult() {
   battle.state = "done";
+  cv.classList.remove("sling-lock"); // v27: 念のため（通常は beginFight で解除済み）
   document.getElementById("finishcall").style.display = "none";
   document.getElementById("type-badges").style.display = "none";
   renderFieldChips();
@@ -7487,11 +7532,13 @@ function loop(ts) {
       battle.phaseT += dt;
       if (battle.phaseT >= 1.6) beginLaunch();
     } else if (battle.state === "launch") {
-      // v26: 引っ張り発射。P1 はプレイヤーのドラッグ（または制限時間で自動）、
-      //      P2（COM）は計画どおり自動で放つ。両方放たれて少し経ったら対戦開始。
+      // v26: 引っ張り発射。P1 はプレイヤーのドラッグ（または制限時間で自動）。
       //      矢印は P1=赤・P2=青で、向き=飛ぶ方向、長さ=強さ
+      // v27: プレイヤー対戦では COM はプレイヤーの発射が合図。発射前は青い矢印も
+      //      出さず、発射後に矢印を見せて 0.65 秒後に発射する。自動対戦は従来どおり
+      //      （矢印 0.5 秒→発射 1.15 秒）。P1 の自動発射はプレイヤー対戦では 30 秒
       battle.phaseT += dt;
-      const L = battle.launch || (battle.launch = { drag: null, launched: [false, false], launchT: [-9, -9], p2Plan: null, p1AutoAt: 6.0, arrows: [null, null] });
+      const L = battle.launch || (battle.launch = { drag: null, launched: [false, false], launchT: [-9, -9], p2Plan: null, waitPlayer: !battle.autoLaunch, p1AutoAt: battle.autoLaunch ? 6.0 : 30.0, arrows: [null, null] });
       const [p1, p2] = battle.tops;
       // COM の発射計画: 中央狙い＋難易度ぶんの狙いのぶれ、強さは中〜強
       if (!L.p2Plan && p2) {
@@ -7502,23 +7549,27 @@ function loop(ts) {
         const sp = pull * SLING_SCALE;
         L.p2Plan = { vx: Math.cos(baseA + err) * sp, vy: Math.sin(baseA + err) * sp, pull };
       }
+      // v27: 矢印アニメーションの位相（flow=破線の流れ、pulse=矢頭の脈動）
+      const aFlow = (frameT * 90) % 24, aPulse = 1 + 0.18 * Math.sin(frameT * 10);
       // 矢印の状態を毎フレーム組み直す
       L.arrows = [null, null];
       if (p1 && !L.launched[0]) {
         if (L.drag) {
           const v = slingVelocity(L.drag.dx, L.drag.dy);
           const power = v ? v.power : 0;
-          L.arrows[0] = { ang: Math.atan2(-L.drag.dy, -L.drag.dx), len: 44 + power * 128, color: "#ff3b30", power };
+          L.arrows[0] = { ang: Math.atan2(-L.drag.dy, -L.drag.dx), len: 44 + power * 128, color: "#ff3b30", power, flow: aFlow, pulse: aPulse };
         } else if (battle.phaseT > L.p1AutoAt - 0.55) { // 自動発射の予告矢印
           const dx = CX - p1.x, dy = CY - p1.y;
-          L.arrows[0] = { ang: Math.atan2(dy, dx), len: 44 + (360 / (SLING_MAX_PULL * SLING_SCALE)) * 128, color: "#ff3b30", power: 360 / (SLING_MAX_PULL * SLING_SCALE) };
+          L.arrows[0] = { ang: Math.atan2(dy, dx), len: 44 + (360 / (SLING_MAX_PULL * SLING_SCALE)) * 128, color: "#ff3b30", power: 360 / (SLING_MAX_PULL * SLING_SCALE), flow: aFlow, pulse: aPulse };
         }
       }
-      if (p2 && !L.launched[1] && L.p2Plan && battle.phaseT >= 0.5) {
-        L.arrows[1] = { ang: Math.atan2(L.p2Plan.vy, L.p2Plan.vx), len: 44 + (L.p2Plan.pull / SLING_MAX_PULL) * 128, color: "#2e86de", power: L.p2Plan.pull / SLING_MAX_PULL };
+      // COM の青い矢印と発射のタイミング: プレイヤー対戦ではプレイヤーの発射時刻が起点
+      const p2ArrowAt = L.waitPlayer ? (L.launched[0] ? L.launchT[0] : Infinity) : 0.5;
+      const p2LaunchAt = L.waitPlayer ? (L.launched[0] ? L.launchT[0] + 0.65 : Infinity) : 1.15;
+      if (p2 && !L.launched[1] && L.p2Plan && battle.phaseT >= p2ArrowAt) {
+        L.arrows[1] = { ang: Math.atan2(L.p2Plan.vy, L.p2Plan.vx), len: 44 + (L.p2Plan.pull / SLING_MAX_PULL) * 128, color: "#2e86de", power: L.p2Plan.pull / SLING_MAX_PULL, flow: aFlow, pulse: aPulse };
       }
-      // 自動発射: COM は 1.15 秒、P1 は制限時間で
-      if (p2 && !L.launched[1] && L.p2Plan && battle.phaseT >= 1.15) doLaunchTop(1, L.p2Plan);
+      if (p2 && !L.launched[1] && L.p2Plan && battle.phaseT >= p2LaunchAt) doLaunchTop(1, L.p2Plan);
       if (p1 && !L.launched[0] && battle.phaseT >= L.p1AutoAt) {
         const dx = CX - p1.x, dy = CY - p1.y, dl = Math.hypot(dx, dy) || 1;
         doLaunchTop(0, { vx: dx / dl * 360, vy: dy / dl * 360 });
@@ -7677,6 +7728,7 @@ function loop(ts) {
     cx2.globalAlpha = 1;
     // v26: 発射の矢印（P1=赤／P2=青、向き=飛ぶ方向・長さ=強さ）と引っ張りのゴム紐。
     //      3D が有効なときは PG3D 側にも同じ矢印を出す（2D は 3D の下に隠れるため）
+    // v27: 矢印を「動いていて目立つ」見た目に。光る縁取り＋先端へ流れる破線＋脈動する矢頭
     if (battle.state === "launch" && battle.launch) {
       const arrows3d = [];
       battle.tops.forEach((t, i) => {
@@ -7684,15 +7736,27 @@ function loop(ts) {
         if (!a) return;
         const sx = t.x + (t.ox || 0), sy = t.y + (t.oy || 0);
         arrows3d.push({ x: sx, y: sy, ang: a.ang, len: a.len, color: a.color });
-        const ex = sx + Math.cos(a.ang) * a.len, ey = sy + Math.sin(a.ang) * a.len;
+        const ux = Math.cos(a.ang), uy = Math.sin(a.ang);
+        const ex = sx + ux * a.len, ey = sy + uy * a.len;
+        const pulse = a.pulse || 1;
+        const flow = (a.flow !== undefined) ? a.flow : (frameT * 90) % 24;
         cx2.save();
-        cx2.globalAlpha = 0.92; cx2.strokeStyle = a.color; cx2.fillStyle = a.color;
-        cx2.lineWidth = 7; cx2.lineCap = "round";
+        cx2.strokeStyle = a.color; cx2.fillStyle = a.color;
+        cx2.shadowColor = a.color; cx2.shadowBlur = 16; // 光る縁取り
+        cx2.lineCap = "round";
+        // 軸の下地（半透明の太線で本体の太さを出す）
+        cx2.globalAlpha = 0.35; cx2.lineWidth = 11;
         cx2.beginPath(); cx2.moveTo(sx, sy); cx2.lineTo(ex, ey); cx2.stroke();
+        // 先端方向へ流れ続ける破線
+        cx2.globalAlpha = 0.95; cx2.lineWidth = 6;
+        cx2.setLineDash([15, 9]); cx2.lineDashOffset = -flow;
+        cx2.beginPath(); cx2.moveTo(sx, sy); cx2.lineTo(ex, ey); cx2.stroke();
+        cx2.setLineDash([]);
+        // 矢頭（周期的に大きさが変わる脈動）
         cx2.beginPath();
-        cx2.moveTo(ex + Math.cos(a.ang) * 22, ey + Math.sin(a.ang) * 22);
-        cx2.lineTo(ex + Math.cos(a.ang + 2.45) * 16, ey + Math.sin(a.ang + 2.45) * 16);
-        cx2.lineTo(ex + Math.cos(a.ang - 2.45) * 16, ey + Math.sin(a.ang - 2.45) * 16);
+        cx2.moveTo(ex + ux * 22 * pulse, ey + uy * 22 * pulse);
+        cx2.lineTo(ex + Math.cos(a.ang + 2.45) * 16 * pulse, ey + Math.sin(a.ang + 2.45) * 16 * pulse);
+        cx2.lineTo(ex + Math.cos(a.ang - 2.45) * 16 * pulse, ey + Math.sin(a.ang - 2.45) * 16 * pulse);
         cx2.closePath(); cx2.fill();
         cx2.restore();
       });
@@ -8550,8 +8614,9 @@ window.__pgV12 = {
 };
 
 // スクショ・反応テスト用: ?auto=1 で自動対戦開始
+// v27: この経路だけは「プレイヤーが離すまで待つ」開始タイミングの例外（発射も自動）
 if (new URLSearchParams(location.search).get("auto") === "1") {
-  setTimeout(startBattle, 700);
+  setTimeout(() => { window.__pgNextBattleAuto = true; startBattle(); }, 700);
 }
 </script>
 <script>
@@ -12737,6 +12802,11 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
       bumperGroup.add(grp);
     });
   }
+  // v27: 矢印アニメーション（時刻の純粋関数。描画と検証 fxStats で同じ式を使う）
+  //      pulse=矢頭の脈動、flow=先端へ流れる前進量、glow=明るさの脈動
+  function arrowAnimAt(t) {
+    return { pulse: 1 + 0.22 * Math.sin(t * 10), flow: ((t * 1.8) % 1) * 7, glow: 0.85 + 0.25 * Math.sin(t * 10 + 1.2) };
+  }
   function drawLaunchArrows(list) {
     if (!arrowGroup) return;
     while (arrowMeshes.length < 2) {
@@ -12751,15 +12821,18 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
       arrowGroup.add(grp);
       arrowMeshes.push({ grp: grp, shaft: shaft, head: head });
     }
+    // v27: 静止した矢印にしない。矢頭は脈動し、全体が先端方向へ流れ、明るさも脈打つ
+    var anim = arrowAnimAt((typeof performance !== "undefined" ? performance.now() : Date.now()) / 1000);
     for (var i = 0; i < arrowMeshes.length; i++) {
       var m = arrowMeshes[i], a = list[i];
       if (!a) { m.grp.visible = false; continue; }
       m.grp.visible = true;
-      m.shaft.material.color.set(a.color);
-      m.head.material.color.set(a.color);
+      m.shaft.material.color.set(a.color); m.shaft.material.color.multiplyScalar(anim.glow);
+      m.head.material.color.set(a.color); m.head.material.color.multiplyScalar(anim.glow);
       var headLen = 26, shaftLen = Math.max(10, a.len - headLen);
-      m.shaft.scale.x = shaftLen; m.shaft.position.x = shaftLen / 2;
-      m.head.position.x = shaftLen + headLen / 2;
+      m.shaft.scale.x = shaftLen; m.shaft.position.x = shaftLen / 2 + anim.flow;
+      m.head.scale.set(anim.pulse, anim.pulse, anim.pulse);
+      m.head.position.x = shaftLen + headLen / 2 + anim.flow;
       var dx = Math.cos(a.ang), dz = Math.sin(a.ang) / SINE;
       var dl = Math.hypot(dx, dz) || 1;
       m.grp.position.set(a.x - 360, 10, (a.y - 360) / SINE);
@@ -12939,7 +13012,7 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
     var qs = new URLSearchParams(location.search);
     if (qs.has("shot3d")) initShot(qs.get("shot3d"));
     window.PG3D = {
-      ok: true, version: "v26-fx3d",
+      ok: true, version: "v27-fx3d",
       // v11: フィールド（スタジアム）の見た目テーマを切り替える。
       // theme = { floor, wall, rail, gold, led, ledText, cone, fog }（色は16進数）
       // v15: theme.kind（standard/burst/blast/stop/slide）があれば 3D エフェクトの種別も切り替える
@@ -12997,7 +13070,8 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
         for (var m = 0; m < fxSheets.length; m++) if (fxSheets[m].active) sheets++;
         return { kind: fxKind, spawned: Object.assign({}, fxSpawned), active: active, total: fxParts.length, confetti: conf, rings: rings, sheets: sheets,
                  bumpers: bumperGroup ? bumperGroup.children.length : 0,
-                 arrowsVisible: arrowMeshes.filter(function (m) { return m.grp.visible; }).length };
+                 arrowsVisible: arrowMeshes.filter(function (m) { return m.grp.visible; }).length,
+                 arrowAnim: arrowAnimAt((typeof performance !== "undefined" ? performance.now() : Date.now()) / 1000) };
       },
       // v15: 検証用: 決着の祝祭演出をコマ1の位置で発火させる（状態遷移と同じ内部関数を使う）
       celebrateForTest: function () {
