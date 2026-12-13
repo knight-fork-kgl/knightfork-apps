@@ -921,7 +921,10 @@
       ・<b>言葉で形が変わります</b>: 「大きい」「長い」「丸い」「とがった」などの言葉で、形そのものが変わります。「三角を3つ頭につけた竜」のように、部品・数・場所まで文章で指定できます<br>
       ・<b>何でもコマになります</b>: 「亀」「剣」「竜」のような有名な言葉はその姿に。★♥♪⚡などの記号、どの国の文字でも、その形がそのまま土台になります<br>
       ・<b>色と素材</b>: 炎・氷・雷・鉄などの言葉で色が変わり、素材で質感が変わります（金属はツヤツヤ、氷は半透明、炎は光ります）。部品は、部品になった言葉の素材のまま付きます<br>
-      ・<b>強さは秘密</b>: 強さの数字はどこにも出ません。発射して戦わせるまで分かりません
+      ・<b>強さは秘密</b>: 強さの数字はどこにも出ません。発射して戦わせるまで分かりません<br>
+      ・<b>芯ヒット</b>: 真っ直ぐ突っ込んで当たると「芯ヒット！」で大きな一撃になります。横からかする当たりは小さめ。その代わり、かすりながら回り続ける戦い方も安全です<br>
+      ・<b>根性</b>: 回転が残り少なくなると「根性！」が出て、渾身の突進を一度だけ放ちます。当てれば大逆転の目があります。受ける側も、根性中は回転が落ちにくく粘ります<br>
+      ・<b>回転スティール</b>: くっついて削り合っていると、回転の遅い方が速い方から回転を少しずつ奪います（スティール！）。終盤まで残る粘り強いコマの勝ち筋です
       <h3>🏟 スタジアム（戦う場所）</h3>
       <div class="field-help-row" id="field-help-row"></div>
       場所は対戦まえに選べます。対戦の途中では変えられません。
@@ -3600,6 +3603,7 @@ function makeTop(s, idx) {
     quirkTimer: 1 + Math.random() * 1.5, dashTimer: 2.2 + Math.random() * 2.2,
     dmgDealt: 0, dmgTaken: 0, maxHit: 0, hits: 0, lastHitAt: -9, peakRaw: 0, peakRawT: -9,
     out: false, toppled: false, burst: false, blowTrail: 0, air: 0, contactT: 0, dashT: 0,
+    grit: false, gritShown: false,
     type11: typeOfStats(s)
   };
 }
@@ -4109,12 +4113,17 @@ function spawnBurst(t) {
   AU.burst();
 }
 
+// v18: 対戦の深みの仕組み（検証用に個別に切れるフラグ。既定は全部入り）
+window.__pgV18flags = { qual: true, grit: true, steal: true };
+const v18on = (k) => !window.__pgV18flags || window.__pgV18flags[k] !== false;
+
 function collide(a, b) {
   if (a.burst || b.burst) return;
   const dx = b.x - a.x, dy = b.y - a.y;
   const dist = Math.hypot(dx, dy), minDist = a.r + b.r;
   if (dist === 0 || dist >= minDist) return;
   const nx = dx / dist, ny = dy / dist;
+  const avx0 = a.vx, avy0 = a.vy, bvx0 = b.vx, bvy0 = b.vy; // v18: 反発前の速度（当たりの質の判定用）
   const overlap = minDist - dist, totalM = a.s.weight + b.s.weight;
   a.x -= nx * overlap * (b.s.weight / totalM); a.y -= ny * overlap * (b.s.weight / totalM);
   b.x += nx * overlap * (a.s.weight / totalM); b.y += ny * overlap * (a.s.weight / totalM);
@@ -4142,7 +4151,23 @@ function collide(a, b) {
   const dmgScale = grinding ? 0.3 : 1;
   if (!grinding) battle.lastDealT = battle.t;
   const hitX = a.x + nx * a.r, hitY = a.y + ny * a.r;
-  const deal = (att, def, atkTop, defTop) => {
+  // v18 M1: 当たりの質。攻撃側の速度が相手の中心へどれだけ真っ直ぐ向いていたか（直進度）で
+  //         その一撃の効きが変わる。芯ヒット（真っ直ぐ）= 最大1.45倍、かすあたり（横から）= 0.55倍。
+  //         軌道を回るコマは かすあたりが多く安全に削り、ダッシュで突っ込むコマは芯ヒットを狙える
+  let qualA = 1, qualB = 1;
+  if (v18on("qual") && !grinding) {
+    // 接近速度の取り分: どちらが「突っ込んだ」側か。突っ込んだ側の一撃が芯ヒットになる
+    const appA = avx0 * nx + avy0 * ny;       // a が b へ近づく成分
+    const appB = -(bvx0 * nx + bvy0 * ny);    // b が a へ近づく成分
+    const close = appA + appB;
+    if (close > 30) {
+      const shareA = clamp(appA / close, 0, 1);
+      qualA = 0.6 + 0.85 * shareA;
+      qualB = 0.6 + 0.85 * (1 - shareA);
+    }
+    if (battle.qualDbg) { battle.qualDbg.sumA += qualA; battle.qualDbg.sumB += qualB; battle.qualDbg.n++; }
+  }
+  const deal = (att, def, atkTop, defTop, qual) => {
     let raw = Math.min(16, (att.s.attack / 100) * impact * 0.030 * Math.sqrt(att.s.weight / def.s.weight));
     let crit = false;
     if (atkTop.s.type === "斬" && Math.random() < 0.16) { raw = Math.min(19, raw * 1.8); crit = true; }
@@ -4150,8 +4175,11 @@ function collide(a, b) {
     raw *= (def.s.dmgTakenMul || 1); // 防御: 重さ・丸さ・リングで受け流す
     // v11: 属性相性（シナジーとは別レイヤー）。相性で衝撃の効き方が変わる＋フィールドの衝撃倍率
     raw *= typeMul(atkTop.type11, defTop.type11) * field().dmgMul;
+    if (qual) raw *= qual; // v18 M1: 当たりの質
+    if (v18on("grit") && atkTop.grit) raw *= 1.35; // v18 M2: 根性中は死に際の一撃が重い
     const dmg = raw * dmgScale;
-    def.spin -= dmg * (1 - (field().spinSave || 0)); // v11: バースト系フィールドでは回転の減りを抑え、壊れる前に決着しやすくする
+    // v18 M2: 根性中は回転の減りも粘る（受ける回転ダメージ 0.5倍）
+    def.spin -= dmg * (1 - (field().spinSave || 0)) * ((v18on("grit") && defTop.grit) ? 0.5 : 1); // v11: バースト系フィールドでは回転の減りを抑え、壊れる前に決着しやすくする
     // 角: 引っかけて相手の回転を余分に崩す
     if (att.s.destabilize) def.spin -= dmg * 0.10 * att.s.destabilize;
     // 反動: 強い攻撃ほど、攻撃した側の回転も削れる
@@ -4166,7 +4194,9 @@ function collide(a, b) {
     // 判定には削り合いで薄まる前の素の衝撃（raw）を使う: 蓄積した状態で強い接触があれば分解しうる
     // v17: 強い一撃は「直近1.2秒の最大衝撃（peakRaw）」としても残す。大きな当たりが起きた直後の
     //      接触でも分解できるようにし、「窓は開いているのに大技がその瞬間に来ない」取りこぼしを無くす
-    if (raw > (defTop.peakRaw || 0) || battle.t - (defTop.peakRawT || -9) > 1.2) { defTop.peakRaw = raw; defTop.peakRawT = battle.t; }
+    // v18 M2: 根性ダッシュの一撃は peakRaw にも残さない（次の接触で「大技の余韻」で分解するのを防ぐ）
+    const dashStrike0 = v18on("grit") && atkTop.grit && atkTop.dashT > 0;
+    if (!dashStrike0 && (raw > (defTop.peakRaw || 0) || battle.t - (defTop.peakRawT || -9) > 1.2)) { defTop.peakRaw = raw; defTop.peakRawT = battle.t; }
     const peakRaw = (battle.t - (defTop.peakRawT || -9) <= 1.2) ? (defTop.peakRaw || 0) : 0;
     const burstLine = clamp(60 - (atkTop.s.burstPow || 0) * 7 + (defTop.s.burstGuard || 0) * 7 + field().burstLineAdd, 26, 92); // 星はバーストを早め、リングは遅らせる（v11: フィールドでも変わる）
     if (battle.burstDbg && battle.t >= 4) { // v17診断（sim時のみ）: どの条件で落ちているか
@@ -4184,7 +4214,10 @@ function collide(a, b) {
       if (rawOk && spinOk && hitsOk && !lineOk) D.noLine++;
       if (rawOk && lineOk && hitsOk && !spinOk) D.noSpin++;
     }
-    if (!defTop.burst && battle.state === "fight" && battle.t >= 3 && atkTop.hits >= 3 && peakRaw >= 10 + (field().burstRawAdd || 0) && defTop.dmgTaken >= burstLine && def.spin > 0 && def.spin <= defTop.spinMax * (field().burstSpinCap || 0.62)) {
+    // v18 M2: 根性ダッシュの一撃そのものでは分解しない（ダメージと吹き飛ばしで追い詰め、
+    //         分解は次の攻防で決まる形にして、標準フィールドの素性＝回転決着を守る）
+    const dashStrike = dashStrike0;
+    if (!dashStrike && !defTop.burst && battle.state === "fight" && battle.t >= 3 && atkTop.hits >= 3 && peakRaw >= 10 + (field().burstRawAdd || 0) && defTop.dmgTaken >= burstLine && def.spin > 0 && def.spin <= defTop.spinMax * (field().burstSpinCap || 0.62)) {
       defTop.burst = true;
       spawnBurst(defTop);
       finishBattle(atkTop.idx, false, "burst");
@@ -4205,22 +4238,42 @@ function collide(a, b) {
   //      「先に判定した側が即決着させる」チェックで、P1 側だけが毎回先手になる偏りを無くす
   let d1, d2;
   if (Math.random() < 0.5) {
-    d1 = deal(a, b, a, b);
+    d1 = deal(a, b, a, b, qualA);
     if (battle.state !== "fight") return;
-    d2 = deal(b, a, b, a);
+    d2 = deal(b, a, b, a, qualB);
   } else {
-    d2 = deal(b, a, b, a);
+    d2 = deal(b, a, b, a, qualB);
     if (battle.state !== "fight") return;
-    d1 = deal(a, b, a, b);
+    d1 = deal(a, b, a, b, qualA);
   }
   if (battle.state !== "fight") return;
+  if (battle.qualDbg && !grinding) {
+    battle.qualDbg.dmg[0] += d1; battle.qualDbg.dmg[1] += d2;
+    if (qualA >= 1.2) { battle.qualDbg.cleanDmg[0] += d1; battle.qualDbg.cleanHits[0]++; }
+    if (qualB >= 1.2) { battle.qualDbg.cleanDmg[1] += d2; battle.qualDbg.cleanHits[1]++; }
+  }
+  // v18 M2: 根性ダッシュは一撃で終わる（追い続けて何度も当てない。一発に賭ける形にする）
+  if (!grinding && battle.state === "fight") {
+    if (a.grit && a.dashT > 0) a.dashT = 0;
+    if (b.grit && b.dashT > 0) b.dashT = 0;
+  }
+  // v18 M1: 芯ヒットのコール（真っ直ぐ当たった側だけ、間隔を空けて見せる。数値は出さない）
+  if (v18on("qual") && !grinding && impact > 120 && battle.state === "fight" && battle.t - (battle.lastQualCallT || -9) > 1.8) {
+    const cleanT = qualA >= 1.25 && qualA >= qualB ? a : (qualB >= 1.25 ? b : null);
+    if (cleanT) {
+      battle.lastQualCallT = battle.t;
+      battle.texts.push({ x: hitX, y: hitY - 18, life: 0.9, txt: "芯ヒット！", color: "#ffe9a8" });
+      spawnSparks(hitX, hitY, 8, "#ffe9a8");
+    }
+  }
   const maxDmg = Math.max(d1, d2);
   // 吹き飛び: 大きな一撃を受けた側は大きく弾かれ、軌跡を残す（場外に直結しやすい）
   const blowMin = field().blowMin || 11; // v17: フィールドごとに吹き飛びの起きやすさを変える
   if (maxDmg >= blowMin && battle.t > 0.8 && dmgScale === 1) {
     if (battle.ringDbg) battle.ringDbg.blows++;
     const defT = d1 >= d2 ? b : a, sgn = d1 >= d2 ? 1 : -1;
-    defT.vx += nx * sgn * maxDmg * 8 * field().blowMul; defT.vy += ny * sgn * maxDmg * 8 * field().blowMul; // v11: フィールドで吹き飛びやすさが変わる
+    const blowQual = d1 >= d2 ? qualA : qualB; // v18 M1: 芯ヒットほど遠くへ吹き飛ぶ
+    defT.vx += nx * sgn * maxDmg * 8 * field().blowMul * blowQual; defT.vy += ny * sgn * maxDmg * 8 * field().blowMul * blowQual; // v11: フィールドで吹き飛びやすさが変わる
     defT.blowTrail = 0.55;
     battle.lastBlow = { t: battle.t, idx: defT.idx };
     // アッパー: ごく強い一撃では相手が浮き上がる（摩擦が消えて飛距離が伸びる）
@@ -4350,9 +4403,46 @@ function stepTop(t, dt, opp) {
         if (opp.freeze && t.fx) extra += 2.6 * t.fx.chill;
         t.spin -= dt * (1.1 + opp.s.attack * 0.016 + extra);
       }
+      // v18 M3: 回転スティール（均し）。接触が続くと摩擦で、回転の遅い側が速い側から回転を奪って均す
+      //         （実物のベイブレードのスピンイコライズ）。奪う量は属性相性でも変わる。
+      //         終盤に残った持久型が、疲れた攻撃型から回転を取り戻す勝ち筋になる
+      if (v18on("steal") && t.contactT > 0.2 && opp.spin > 0 && t.spin > 0) {
+        const srT = t.spin / t.spinMax, srO = opp.spin / opp.spinMax;
+        if (srT < srO - 0.02) {
+          const tm = clamp(typeMul(t.type11, opp.type11), 0.5, 2);
+          const eq = (srO - srT) / (1 / t.spinMax + 1 / opp.spinMax); // 回転率が均等になる移転量
+          const gain = Math.min(dt * 4.0 * (srO - srT) * tm * 60 * (opp.grit && v18on("grit") ? 0.5 : 1), eq * Math.min(1, dt * 3), opp.spin * 0.4); // 根性中は奪われにくい
+          if (gain > 0) {
+            t.spin += gain; opp.spin -= gain;
+            if (battle.qualDbg) battle.qualDbg.steal += gain;
+            if (Math.random() < dt * 3) spawnSparks((t.x + opp.x) / 2, (t.y + opp.y) / 2 - 4, 1, t.s.shape.color2);
+            if (srO - srT > 0.25 && battle.t - (battle.lastStealCallT || -9) > 3) {
+              battle.lastStealCallT = battle.t;
+              battle.texts.push({ x: t.x, y: t.y - t.r - 14, life: 1.0, txt: "スティール！", color: t.s.shape.color2 });
+            }
+          }
+        }
+      }
     } else t.contactT = 0;
   }
+  if (v18on("grit") && t.grit) decay *= 0.5; // v18 M2: 根性中は自然な回転の減りも半分に粘る
   t.spin -= decay * dt;
+  // v18 M2: 根性（ラストスピン）。回転が3.2割を切ると一度だけ発動し、以後は
+  //         与ダメージ1.6倍・受ける回転ダメージ0.5倍・自然減衰0.5倍で粘る（deal 側で参照）。
+  //         発動の瞬間には「根性ダッシュ」: 相手へ一度だけ渾身の突進をして、逆転の一手を作る
+  if (v18on("grit") && !t.grit && t.spin > 0 && t.spin < t.spinMax * 0.32) {
+    t.grit = true;
+    // 根性ダッシュは「相手が自分より外側にいる」ときは出さない（外へ突っ込んで自滅するのを防ぎ、
+    // 標準・止まる沼のような場所の素性を守る）。相手が内側か同程度のときだけ突っ込む
+    if (opp && !opp.out && !opp.burst && !opp.toppled) {
+      const dc = Math.hypot(t.x - CX, t.y - CY), oc = Math.hypot(opp.x - CX, opp.y - CY);
+      if (oc < dc + 40) {
+        const gx = opp.x - t.x, gy = opp.y - t.y, gd = Math.hypot(gx, gy) || 1;
+        t.vx = gx / gd * 545; t.vy = gy / gd * 545;
+        t.dashT = Math.max(t.dashT, 0.55);
+      }
+    }
+  }
   // v10: 帯電の放電が続く間は回転が余分に削れて火花が散る。冷えは離れている間に少しずつ解ける
   if (t.fx) {
     if (t.fx.zappedT > 0) {
@@ -4382,6 +4472,15 @@ function stepTop(t, dt, opp) {
     // v17: 吹き飛ばし系フィールドでは、吹き飛ばされている間も同じく直進する（吹き飛びが届くように）
     if (t.air > 0) t.air -= dt;
     fric = 0.94;
+  } else if (t.grit && t.dashT > 0) {
+    // v18 M2: 根性ダッシュ中はタイプを問わず相手を追い続ける（直進して壁へ飛ぶ自滅を防ぐ）
+    t.dashT -= dt;
+    if (opp && !opp.out && !opp.burst) {
+      const gx = opp.x + opp.vx * 0.15 - t.x, gy = opp.y + opp.vy * 0.15 - t.y;
+      const gd = Math.hypot(gx, gy) || 1;
+      ax += gx / gd * 1050; ay += gy / gd * 1050;
+    }
+    fric = 0.90;
   } else if (type === "斬" || type === "疾") {
     // 攻撃型: 外周（トルネードリッジ）を回り、頃合いを見て中央へダイブする（フラワーパターン）
     const dirS = t.idx === 0 ? 1 : -1;
@@ -5115,6 +5214,86 @@ window.__pgV17 = {
   fieldFx: () => ({ field: curField })
 };
 
+// v18 検証用フック: 深みの仕組みの A/B 計測（フラグ切替・逆転の追跡・芯ヒット集計）
+window.__pgV18 = {
+  simBattle(fieldId, words1, words2, opts) {
+    opts = opts || {};
+    const prevFlags = Object.assign({}, window.__pgV18flags);
+    if (opts.flags) window.__pgV18flags = Object.assign({}, prevFlags, opts.flags);
+    const prevField = curField, prevState = battle.state;
+    curField = FIELDS[fieldId] ? fieldId : "standard";
+    const adj = { size: 100, elong: 0, part: 100 };
+    const mk = (words, idx) => {
+      const s = computeComboStats(words, adj);
+      const t = makeTop(Object.assign({}, s), idx);
+      initTopBattleState(t);
+      t.ai = opts.ai ? Object.assign({}, AI_DEFAULT) : null;
+      return t;
+    };
+    battle.tops = [mk(words1, 0), mk(words2, 1)];
+    battle.parts = []; battle.rings = []; battle.texts = []; battle.debris = []; battle.trails = [];
+    battle.scratches = []; battle.streaks = []; battle.arcs = []; battle.confetti = [];
+    battle.brokenEvents = []; battle.synergyLog = []; battle.newDiscoveries = [];
+    battle.finishKind = null; battle.centerHits = 0; battle.totalHits = 0; battle.blowOff = false;
+    battle.lastBlow = null; battle.lastDealT = -9; battle.t = 0; battle.winner = -1; battle.ringOut = false;
+    battle.firstHitAt = 0; battle.hitstop = 0; battle.typeFxCount = 0; battle.lastTypeCallT = -9;
+    battle.bigCall = null; battle.flash = 0; battle.shake = 0; battle.camPunch = 0; battle.auraT = 0;
+    battle.cam = { x: CX, y: CY, z: 1 }; battle.mode = "sim"; battle.fieldId = curField;
+    battle.state = "fight"; battle.phaseT = 0; battle.finishShown = false;
+    battle.qualDbg = { sumA: 0, sumB: 0, n: 0, dmg: [0, 0], cleanDmg: [0, 0], cleanHits: [0, 0], steal: 0 };
+    battle.lastQualCallT = -9; battle.lastStealCallT = -9;
+    const dt = 1 / 60;
+    let guard = 0, trailer = -1, firstGritIdx = -1, firstLowIdx = -1;
+    const minDef = [0, 0]; // 各コマの「回転率の最大劣勢」（勝者の分が逆転の深さになる）
+    while (battle.state === "fight" && guard++ < 60 * 80) {
+      let effDt = dt;
+      if (battle.hitstop > 0) { battle.hitstop -= dt; effDt = dt * 0.07; }
+      battle.t += effDt;
+      battle.tops.forEach((t, i) => stepTop(t, effDt, battle.tops[1 - i]));
+      if (battle.tops.length === 2) collide(battle.tops[0], battle.tops[1]);
+      if (battle.state === "fight") {
+        for (let i = 0; i < 2; i++) {
+          const me = battle.tops[i], op = battle.tops[1 - i];
+          const def = me.spin / me.spinMax - op.spin / op.spinMax;
+          if (def < minDef[i]) minDef[i] = def;
+          if (firstGritIdx < 0 && me.grit) firstGritIdx = i;
+          if (firstLowIdx < 0 && me.spin / me.spinMax < 0.32) firstLowIdx = i;
+        }
+      }
+      // 逆転の追跡: 先に「回転3割未満・相手は4.5割超」まで追い込まれた側を記録する
+      if (trailer < 0 && battle.state === "fight") {
+        for (let i = 0; i < 2; i++) {
+          const me = battle.tops[i], op = battle.tops[1 - i];
+          if (!me.out && !me.burst && me.spin / me.spinMax < 0.30 && op.spin / op.spinMax > 0.45) { trailer = i; break; }
+        }
+      }
+      if (battle.state === "fight" && battle.t > 55) {
+        const a = battle.tops[0], b = battle.tops[1];
+        finishBattle(a.spin >= b.spin ? 0 : 1, false, "spin");
+      }
+    }
+    const q = battle.qualDbg;
+    const res = {
+      kind: battle.finishKind, winner: battle.winner, t: +battle.t.toFixed(1),
+      trailer, comeback: trailer >= 0 && battle.winner === trailer,
+      winnerDeficit: battle.winner >= 0 ? +minDef[battle.winner].toFixed(2) : 0,
+      firstGrit: firstGritIdx,
+      gritFirstWon: firstGritIdx >= 0 ? (battle.winner === firstGritIdx) : null,
+      firstLowWon: firstLowIdx >= 0 ? (battle.winner === firstLowIdx) : null,
+      grit: battle.tops.map(t => !!t.grit),
+      qual: { n: q.n, avgA: q.n ? +(q.sumA / q.n).toFixed(2) : 0, avgB: q.n ? +(q.sumB / q.n).toFixed(2) : 0,
+              dmg: q.dmg.map(v => Math.round(v)), cleanDmg: q.cleanDmg.map(v => Math.round(v)),
+              cleanHits: q.cleanHits, steal: Math.round(q.steal) }
+    };
+    battle.qualDbg = null;
+    battle.state = prevState === "fight" || prevState === "finish" ? "idle" : prevState;
+    battle.tops = [];
+    curField = prevField;
+    window.__pgV18flags = prevFlags;
+    return res;
+  }
+};
+
 // ---- 描画 ----
 // 宝石素材のきらめき（4点の星型グリント）
 function drawGlint(ctx, x, y, r, a) {
@@ -5163,6 +5342,14 @@ function drawTop(t) {
     ctx.transform(1, 0, -0.42 * ease, 1 - 0.5 * ease, 0, t.r * 0.34 * ease);
   } else if (tiltM > 0.01) {
     ctx.rotate(wobA); ctx.scale(1, 1 - 0.26 * tiltM); ctx.rotate(-wobA);
+  }
+  // v18 M2: 根性中は炎の輪がコマを囲む（数値は出さず、状態だけ見せる）
+  if (t.grit && !t.toppled && battle.state === "fight") {
+    ctx.save();
+    ctx.globalAlpha = 0.45 + 0.25 * Math.sin(battle.t * 9 + t.idx * 2);
+    ctx.strokeStyle = "#ff9a3c"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(0, 0, t.r * 1.13, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
   }
   const pts = t.s.shape.pts;
   const path = () => {
@@ -5439,6 +5626,18 @@ function loop(ts) {
           if (t.aura && !t.out && !t.burst && !t.toppled) {
             spawnSparks(t.x + (Math.random() - 0.5) * t.r, t.y - t.r * 0.4, 2, AURA_COLORS[t.aura] || "#ffd76a");
           }
+        }
+      }
+      // v18 M2: 根性の発動を一度だけ見せる（コール＋炎色の火花）。発動中は炎の粒が立ちのぼる
+      for (const t of battle.tops) {
+        if (t.grit && !t.gritShown && !t.out && !t.burst && !t.toppled) {
+          t.gritShown = true;
+          battle.texts.push({ x: t.x, y: t.y - t.r - 16, life: 1.2, txt: "根性！", color: "#ff9a3c" });
+          spawnSparks(t.x, t.y - 4, 14, "#ff9a3c");
+          AU.clank(9, 150);
+        }
+        if (t.grit && !t.out && !t.burst && !t.toppled && Math.random() < effDt * 5) {
+          spawnSparks(t.x + (Math.random() - 0.5) * t.r * 1.2, t.y - t.r * 0.3, 1, "#ff9a3c");
         }
       }
       // v14: 移動に連動する場所の演出（氷=滑走の軌跡ときらめき／沼=走行中の泥はね）。見た目のみで物理は変えない
@@ -10550,7 +10749,7 @@ window.PG_DICT = {"龍":"bA","虎":"bA","亀":"bA","鳥":"bA","魚":"bA","馬":"
     var qs = new URLSearchParams(location.search);
     if (qs.has("shot3d")) initShot(qs.get("shot3d"));
     window.PG3D = {
-      ok: true, version: "v17-fx3d",
+      ok: true, version: "v18-fx3d",
       // v11: フィールド（スタジアム）の見た目テーマを切り替える。
       // theme = { floor, wall, rail, gold, led, ledText, cone, fog }（色は16進数）
       // v15: theme.kind（standard/burst/blast/stop/slide）があれば 3D エフェクトの種別も切り替える
