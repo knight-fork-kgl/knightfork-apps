@@ -924,7 +924,9 @@
       ・<b>強さは秘密</b>: 強さの数字はどこにも出ません。発射して戦わせるまで分かりません<br>
       ・<b>芯ヒット</b>: 真っ直ぐ突っ込んで当たると「芯ヒット！」で大きな一撃になります。横からかする当たりは小さめ。その代わり、かすりながら回り続ける戦い方も安全です<br>
       ・<b>根性</b>: 回転が残り少なくなると「根性！」が出て、渾身の突進を一度だけ放ちます。当てれば大逆転の目があります。受ける側も、根性中は回転が落ちにくく粘ります<br>
-      ・<b>回転スティール</b>: くっついて削り合っていると、回転の遅い方が速い方から回転を少しずつ奪います（スティール！）。終盤まで残る粘り強いコマの勝ち筋です
+      ・<b>回転スティール</b>: くっついて削り合っていると、回転の遅い方が速い方から回転を少しずつ奪います（スティール！）。終盤まで残る粘り強いコマの勝ち筋です<br>
+      ・<b>風の身のこなし</b>: 風属性のコマは接敵しづらく、相手が突っ込んでくると横へ滑ってかわします。正面から当てにくい代わりに、自分から当てに行く力は変わりません<br>
+      ・<b>氷の鏡</b>: とても滑る場所。ぶつかると吹雪が舞い、滑走で氷が削れます。吹き飛ばされて場外になる決着が起きやすい場所です
       <h3>🏟 スタジアム（戦う場所）</h3>
       <div class="field-help-row" id="field-help-row"></div>
       場所は対戦まえに選べます。対戦の途中では変えられません。
@@ -1156,16 +1158,16 @@ const FIELDS = {
     theme3d: { kind: "blast", floor: 0x9077c9, wall: 0x4a3580, rail: 0xb07dff, gold: 0xc39aff, led: "#d3b3ff", ledText: "BLAST FIELD ★ 吹き飛び注意 ★ ", cone: 0xb07dff, fog: 0xb49ae0 }
   },
   stop: {
-    name: "止まる沼", icon: "🟤", tag: "回転が早く落ちる",
-    slideMul: 0.45, spinDecayMul: 1.65, wallRest: 1.45, outSpeedMul: 1.15, reverseChance: 0.5,
+    name: "止まる沼", icon: "🟤", tag: "回転がとても早く落ちる",
+    slideMul: 0.45, spinDecayMul: 2.05, wallRest: 1.45, outSpeedMul: 1.15, reverseChance: 0.5,
     dmgMul: 0.95, burstLineAdd: 0, blowMul: 0.7, airChance: 0.3, pockets: 3,
     theme: { floor: ["#7a6c33", "#8a7c3e", "#9c8c49", "#84743a", "#5f5527"], wall: "#463f1e", gold: "#d9c25e", floorText: "STOP FIELD" },
     theme3d: { kind: "stop", floor: 0x9c8c49, wall: 0x554c26, rail: 0xa8c256, gold: 0xd9c25e, led: "#d8e6a0", ledText: "STOP FIELD ★ ぬかるみ注意 ★ ", cone: 0xa8c256, fog: 0xb3a566 }
   },
   slide: {
-    name: "氷の鏡", icon: "🧊", tag: "よく滑って跳ねる",
-    slideMul: 1.45, spinDecayMul: 0.8, wallRest: 1.85, outSpeedMul: 0.92, reverseChance: 0.3, outGuardT: 2.2,
-    dmgMul: 1.05, burstLineAdd: 0, blowMul: 1.35, airChance: 0.65, pockets: 4, blowMin: 10.5, pocketOutMul: 0.75,
+    name: "氷の鏡", icon: "🧊", tag: "よく滑って吹き飛ぶ",
+    slideMul: 1.75, spinDecayMul: 0.8, wallRest: 1.92, outSpeedMul: 0.72, reverseChance: 0.05, outGuardT: 1.8,
+    dmgMul: 1.05, burstLineAdd: 0, blowMul: 1.8, airChance: 0.65, pockets: 4, blowMin: 9.5, pocketOutMul: 0.62,
     theme: { floor: ["#5d93ad", "#71a9c2", "#85bcd2", "#679eb4", "#48748c"], wall: "#2c5468", gold: "#aee6ff", floorText: "ICE FIELD" },
     theme3d: { kind: "slide", floor: 0x85bcd2, wall: 0x386278, rail: 0x9fe8ff, gold: 0xaee6ff, led: "#c8f2ff", ledText: "ICE FIELD ★ つるつる注意 ★ ", cone: 0xaee6ff, fog: 0xa8d4e8 }
   }
@@ -3897,6 +3899,15 @@ function drawTypePart(ctx, p) {
     // v14: 泥はね（止まる沼）。飛沫の粒＋床に残るはね跡
     ctx.fillStyle = c; ctx.beginPath(); ctx.arc(hx, hy, 3.3, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = "rgba(96,70,32,.55)"; ctx.beginPath(); ctx.ellipse(p.x, p.y, 4.6, 1.9, 0, 0, Math.PI * 2); ctx.fill();
+  } else if (k === "snow") {
+    // v19: 吹雪の粒（氷の鏡の衝突）。白い雪が丸く柔らかく舞う
+    ctx.fillStyle = c; ctx.beginPath(); ctx.arc(hx, hy, 3.1, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.beginPath(); ctx.arc(hx - 0.7, hy - 0.7, 1.4, 0, Math.PI * 2); ctx.fill();
+  } else if (k === "iceshave") {
+    // v19: 削り氷の粒（氷の鏡の滑走）。薄く鋭い氷の欠片が回りながら飛ぶ
+    ctx.save(); ctx.translate(hx, hy); ctx.rotate(p.life * 11);
+    ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(0, 0, 3.8, 1.3, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
   } else {
     ctx.fillStyle = c; ctx.beginPath(); ctx.arc(hx, hy, 2.2, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = "#fff8e1"; ctx.beginPath(); ctx.arc(hx, hy, 1, 0, Math.PI * 2); ctx.fill();
@@ -4064,8 +4075,15 @@ function spawnFieldHitFX(x, y, impact) {
     battle.rings.push({ x, y, r: 9, life: 0.3, max: 0.3, strong: false });
     if (impact > 170) { battle.flash = Math.max(battle.flash, 0.32); battle.shake = Math.max(battle.shake, 4.5); }
   } else if (curField === "slide") {
-    // 氷: 結晶の破片＋きらめき
-    spawnTypeFX(x, y, "ice", n);
+    // 吹雪: 白い雪と氷の粒が舞い散る（v19: 氷の衝突は吹雪で見せる）＋結晶の破片も少し
+    const bn = Math.round(Math.min(22, 10 + impact / 9));
+    for (let i = 0; i < bn; i++) {
+      const a = Math.random() * Math.PI * 2, s = 60 + Math.random() * 190;
+      battle.parts.push({ x, y, vx: Math.cos(a) * s + 46, vy: Math.sin(a) * s * 0.6, z: 2 + Math.random() * 5, vz: 120 + Math.random() * 200, life: 0.7 + Math.random() * 0.5, color: i % 3 ? "#ffffff" : "#cfeeff", kind: "snow" });
+    }
+    if (battle.parts.length > 300) battle.parts.splice(0, battle.parts.length - 300);
+    window.__pgFxCount.snow += bn;
+    spawnTypeFX(x, y, "ice", Math.max(3, Math.round(n / 2)));
     for (let i = 0; i < 3; i++) ambPush({ kind: "glint", x: x + (Math.random() - 0.5) * 44, y: y + (Math.random() - 0.5) * 30, life: 0.8, max: 0.8, seed: Math.random() * 9 });
   } else if (curField === "stop") {
     // 泥: 泥はねの飛沫
@@ -4116,6 +4134,10 @@ function spawnBurst(t) {
 // v18: 対戦の深みの仕組み（検証用に個別に切れるフラグ。既定は全部入り）
 window.__pgV18flags = { qual: true, grit: true, steal: true };
 const v18on = (k) => !window.__pgV18flags || window.__pgV18flags[k] !== false;
+// v19: 検証用フラグ（風の身のこなし）と、氷フィールドのエフェクト生成数（検証用）
+window.__pgV19flags = { windSlip: true };
+const v19on = (k) => !window.__pgV19flags || window.__pgV19flags[k] !== false;
+window.__pgFxCount = { iceshave: 0, snow: 0, scrape: 0 };
 
 function collide(a, b) {
   if (a.burst || b.burst) return;
@@ -4538,6 +4560,27 @@ function stepTop(t, dt, opp) {
     ax += dx * 3.8; ay += dy * 3.8;
     if (opp && !opp.out && !opp.burst) { const sk = t.ai ? t.ai.seekMul : 1; ax += (opp.x - t.x) * 0.55 * sk; ay += (opp.y - t.y) * 0.55 * sk; }
     fric = d < 115 ? 0.42 : 0.66;
+  }
+  // v19: 風属性は接敵しづらい（風の身のこなし）。相手が勢いよく近づいてきたら接線方向へ
+  //      滑って正面衝突をかわす。自分の方から突っ込むときはかわさない（攻めは妨げない）。
+  //      かわし切れず当たることもあるので「当たらないので試合にならない」にはならない
+  if (v19on("windSlip") && t.type11 === "wind" && t.air <= 0 && opp && !opp.out && !opp.burst && !opp.toppled) {
+    const wdx = t.x - opp.x, wdy = t.y - opp.y, wd = Math.hypot(wdx, wdy) || 1;
+    const wRange = (t.r + opp.r) * 3.2;
+    if (wd < wRange) {
+      const closing = -(((opp.vx - t.vx) * wdx) + ((opp.vy - t.vy) * wdy)) / wd; // 相手が自分へ近づく速さ
+      const wDir = t.idx === 0 ? 1 : -1;
+      const wtx = -wdy / wd * wDir, wty = wdx / wd * wDir;
+      let wk = 0;
+      if (closing > 50) wk = (1 - wd / wRange) * 1750 * clamp(closing / 320, 0.35, 1.25);
+      // 密着して削り合いになっても、風は横へ抜けて長居しない
+      if (wd < (t.r + opp.r) * 1.3) wk += 650;
+      if (wk > 0) {
+        ax += wtx * wk; ay += wty * wk;
+        if (battle.windDbg) battle.windDbg.slips++;
+        if (Math.random() < dt * 10) battle.trails.push({ x: t.x, y: t.y, r: t.r * 0.9, life: 0.3, max: 0.3, color: "#9fe8d8" });
+      }
+    }
   }
   // v9 磁力の相性: 相手の方向へ引き寄せる力が働く
   // v10: 引き寄せが始まったらコールと専用音と引き寄せの火花で「働いている」ことを見せる
@@ -5483,9 +5526,9 @@ function drawStadium() {
   // 床の傷・削れ跡（v6）: 対戦中に激突の跡が少しずつ残る
   for (const sc of battle.scratches) {
     ctx.save(); ctx.translate(sc.x, sc.y); ctx.rotate(sc.a);
-    ctx.globalAlpha = sc.alpha; ctx.strokeStyle = "#0b1022"; ctx.lineWidth = 2.4;
+    ctx.globalAlpha = sc.alpha; ctx.strokeStyle = sc.ice ? "#eaf7ff" : "#0b1022"; ctx.lineWidth = 2.4;
     ctx.beginPath(); ctx.moveTo(-sc.len / 2, 0); ctx.quadraticCurveTo(0, sc.len * 0.16, sc.len / 2, 0); ctx.stroke();
-    ctx.globalAlpha = sc.alpha * 0.55; ctx.strokeStyle = "#aebadd"; ctx.lineWidth = 1;
+    ctx.globalAlpha = sc.alpha * 0.55; ctx.strokeStyle = sc.ice ? "#ffffff" : "#aebadd"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(-sc.len / 2, 1.8); ctx.quadraticCurveTo(0, sc.len * 0.16 + 1.8, sc.len / 2, 1.8); ctx.stroke();
     ctx.restore();
   }
@@ -5651,6 +5694,20 @@ function loop(ts) {
           if (curField === "slide") {
             battle.trails.push({ x: t.x, y: t.y + t.r * 0.35, r: t.r * 0.95, life: 0.55, max: 0.55, color: "#bfe9ff" });
             if (Math.random() < 0.5) ambPush({ kind: "glint", x: t.x + (Math.random() - 0.5) * t.r, y: t.y + (Math.random() - 0.5) * t.r * 0.6, life: 0.7, max: 0.7, seed: Math.random() * 9 });
+            // v19: 氷を削るエフェクト。削り氷の粒が進行方向の後ろへ飛び、白い削れ跡が床に残る
+            const backA = Math.atan2(-t.vy, -t.vx);
+            const shN = spd > 260 ? 3 : 2;
+            for (let j = 0; j < shN; j++) {
+              const sa = backA + (Math.random() - 0.5) * 1.1, ss = 40 + Math.random() * 110;
+              battle.parts.push({ x: t.x + (Math.random() - 0.5) * t.r * 0.8, y: t.y + t.r * 0.3, vx: Math.cos(sa) * ss, vy: Math.sin(sa) * ss * 0.5, z: 1 + Math.random() * 2.5, vz: 90 + Math.random() * 130, life: 0.4 + Math.random() * 0.25, color: j % 2 ? "#ffffff" : "#d9f2ff", kind: "iceshave" });
+            }
+            if (battle.parts.length > 300) battle.parts.splice(0, battle.parts.length - 300);
+            window.__pgFxCount.iceshave += shN;
+            if (Math.random() < 0.55) {
+              battle.scratches.push({ x: t.x, y: t.y + t.r * 0.3, a: Math.atan2(t.vy, t.vx), len: 12 + Math.random() * 16 + spd * 0.03, alpha: 0.15 + Math.random() * 0.12, ice: true });
+              if (battle.scratches.length > 90) battle.scratches.splice(0, battle.scratches.length - 90);
+              window.__pgFxCount.scrape++;
+            }
           } else if (curField === "stop") {
             for (let j = 0; j < 2; j++) battle.parts.push({ x: t.x + (Math.random() - 0.5) * t.r, y: t.y + t.r * 0.4, vx: (Math.random() - 0.5) * 120, vy: (Math.random() - 0.5) * 60, z: 1, vz: 90 + Math.random() * 80, life: 0.45, color: "#8a6a34", kind: "mud" });
           }
@@ -10266,6 +10323,14 @@ window.PG_DICT = {"龍":"bA","虎":"bA","亀":"bA","鳥":"bA","魚":"bA","馬":"
         if (Math.random() < 0.5)
           fxSpawn({ sys: "star", kind: "glint", x: w.x + (Math.random() - 0.5) * 22, y: 2, z: w.z + (Math.random() - 0.5) * 16,
             vx: 0, vy: 0, vz: 0, life: 0.7, size: 6.5, color: 0xd8f4ff, seed: Math.random() * 9 });
+        // v19: 氷を削るエフェクト（削り氷の白い粒が進行方向の後ろへ飛ぶ）
+        var shN = spd > 260 ? 3 : 2;
+        for (var sj = 0; sj < shN; sj++) {
+          var sang = Math.atan2(-(t.vy || 0), -(t.vx || 0)) + (Math.random() - 0.5) * 1.1, ssp = 22 + Math.random() * 55;
+          fxSpawn({ sys: "add", kind: "hitspark", x: w.x + (Math.random() - 0.5) * 16, y: 2.5, z: w.z + (Math.random() - 0.5) * 12,
+            vx: Math.cos(sang) * ssp, vy: 24 + Math.random() * 40, vz: Math.sin(sang) * ssp,
+            life: 0.42 + Math.random() * 0.2, size: 3.0, color: sj % 2 ? 0xffffff : 0xd9f2ff, grav: -260, seed: Math.random() * 9 });
+        }
       } else if (fxKind === "stop") {
         for (var j = 0; j < 2; j++)
           fxSpawn({ sys: "soft", kind: "mud", x: w.x + (Math.random() - 0.5) * 22, y: 2, z: w.z + (Math.random() - 0.5) * 14,
@@ -10290,7 +10355,13 @@ window.PG_DICT = {"龍":"bA","虎":"bA","亀":"bA","鳥":"bA","魚":"bA","馬":"
       fxRing(w.x, w.z, 0xff8a3c, 9, 430, 0.36, 3);
       if (impact > 130) fxRing(w.x, w.z, 0xffd76a, 5, 300, 0.3, 2);
     } else if (fxKind === "slide") {
-      for (i = 0; i < n; i++) { a = Math.random() * Math.PI * 2; s = 26 + Math.random() * 70;
+      // v19: 吹雪（白い雪の粒が横風に舞い散る＋白い雪煙）＋氷の破片も少し
+      var bn = Math.round(Math.min(20, 9 + impact / 10));
+      for (i = 0; i < bn; i++) { a = Math.random() * Math.PI * 2; s = 34 + Math.random() * 105;
+        fxSpawn({ sys: "add", kind: "spark", x: w.x, y: 4, z: w.z, vx: Math.cos(a) * s + 26, vy: 16 + Math.random() * 34, vz: Math.sin(a) * s, life: 0.75 + Math.random() * 0.45, size: 3.8, color: i % 3 ? 0xffffff : 0xcfeeff, grav: -55, seed: Math.random() * 9 }); }
+      for (i = 0; i < 3; i++)
+        fxSpawn({ sys: "soft", kind: "smoke", x: w.x + (Math.random() - 0.5) * 18, y: 4, z: w.z + (Math.random() - 0.5) * 12, vx: 14 + (Math.random() - 0.5) * 14, vy: 9 + Math.random() * 10, vz: (Math.random() - 0.5) * 14, life: 0.8, size: 10, grow: 12, color: 0xf4faff, alpha: 0.34, seed: Math.random() * 9 });
+      for (i = 0; i < Math.max(3, Math.round(n / 2)); i++) { a = Math.random() * Math.PI * 2; s = 26 + Math.random() * 70;
         fxSpawn({ sys: "add", kind: "hitspark", x: w.x, y: 4, z: w.z, vx: Math.cos(a) * s, vy: 26 + Math.random() * 50, vz: Math.sin(a) * s, life: 0.5, size: 3.2, color: 0xbfe9ff, grav: -300, seed: Math.random() * 9 }); }
       for (i = 0; i < 3; i++)
         fxSpawn({ sys: "star", kind: "glint", x: w.x + (Math.random() - 0.5) * 40, y: 3, z: w.z + (Math.random() - 0.5) * 26, vx: 0, vy: 0, vz: 0, life: 0.8, size: 7, color: 0xd8f4ff, seed: Math.random() * 9 });
@@ -10749,7 +10820,7 @@ window.PG_DICT = {"龍":"bA","虎":"bA","亀":"bA","鳥":"bA","魚":"bA","馬":"
     var qs = new URLSearchParams(location.search);
     if (qs.has("shot3d")) initShot(qs.get("shot3d"));
     window.PG3D = {
-      ok: true, version: "v18-fx3d",
+      ok: true, version: "v19-fx3d",
       // v11: フィールド（スタジアム）の見た目テーマを切り替える。
       // theme = { floor, wall, rail, gold, led, ledText, cone, fog }（色は16進数）
       // v15: theme.kind（standard/burst/blast/stop/slide）があれば 3D エフェクトの種別も切り替える
