@@ -1159,7 +1159,7 @@ const FIELDS = {
   },
   stop: {
     name: "止まる沼", icon: "🟤", tag: "回転がとても早く落ちる",
-    slideMul: 0.45, spinDecayMul: 2.05, wallRest: 1.45, outSpeedMul: 1.15, reverseChance: 0.5,
+    slideMul: 0.45, spinDecayMul: 2.6, wallRest: 1.45, outSpeedMul: 1.15, reverseChance: 0.5,
     dmgMul: 0.95, burstLineAdd: 0, blowMul: 0.7, airChance: 0.3, pockets: 3,
     theme: { floor: ["#7a6c33", "#8a7c3e", "#9c8c49", "#84743a", "#5f5527"], wall: "#463f1e", gold: "#d9c25e", floorText: "STOP FIELD" },
     theme3d: { kind: "stop", floor: 0x9c8c49, wall: 0x554c26, rail: 0xa8c256, gold: 0xd9c25e, led: "#d8e6a0", ledText: "STOP FIELD ★ ぬかるみ注意 ★ ", cone: 0xa8c256, fog: 0xb3a566 }
@@ -3720,6 +3720,105 @@ TRIPLE_SYNERGIES.push(
   { trio: ["chain", "dark", "spirit"], name: "魂の鎖", desc: "鎖・闇・霊がそろって魂の鎖になる。相手を絡めて崩す", fx: { destabilize: 7, drain: 0.3, aura: "dark" } }
 );
 
+// ============================================================
+//  v22: 相性のさらなる拡大（新概念8種＋性質の追加＋手書き相性の追加）
+//  ※ このブロックは v21 の「全ペア自動生成」より前に置くこと。
+//     生成の土台（CONCEPT_META / 手書きルール / 性質）に v22 分が含まれるため
+// ============================================================
+
+// ---- v22: 新しい概念8種（雲・雨・鏡・糸・角・種・根・蜜） ----
+const EXTRA_CONCEPTS_V22 = [
+  ["cloud", ["雲", "入道雲", "積乱雲", "雲海", "cloud", "雲", "云", "구름"]],
+  ["rain", ["雨", "降雨", "夕立", "霧雨", "小雨", "大雨", "rain", "雨", "비"]],
+  ["mirror", ["鏡", "ミラー", "姿見", "手鏡", "mirror", "鏡", "镜", "거울"]],
+  ["thread", ["糸", "より糸", "糸くず", "木綿糸", "thread", "yarn", "糸", "丝", "실"]],
+  ["horn", ["角", "ツノ", "つの", "大角", "horn", "antler", "角", "뿔"]],
+  ["seed", ["種", "種子", "たね", "seed", "種", "种", "씨앗"]],
+  ["root", ["根", "根っこ", "樹根", "root", "根", "뿌리"]],
+  ["honey", ["蜜", "蜂蜜", "はちみつ", "honey", "蜜", "꿀"]]
+];
+for (const [key, words] of EXTRA_CONCEPTS_V22) {
+  const row = CONCEPT_PATTERNS.find(r => r[0] === key);
+  if (row) { for (const w of words) if (!row[1].includes(w)) row[1].push(w); }
+  else CONCEPT_PATTERNS.push([key, words.slice()]);
+}
+Object.assign(CONCEPT_META, {
+  cloud: { label: "雲", fx: { mobility: 3, duration: 1, aura: "steam" } },
+  rain: { label: "雨", fx: { mobility: 2, drain: 0.1, aura: "steam" } },
+  mirror: { label: "鏡", fx: { stability: 2, attack: 1, aura: "sparkle" } },
+  thread: { label: "糸", fx: { destabilize: 2, duration: 1 } },
+  horn: { label: "角", fx: { attack: 2, stability: 1 } },
+  seed: { label: "種", fx: { duration: 2, stability: 1 } },
+  root: { label: "根", fx: { stability: 3, duration: 1 } },
+  honey: { label: "蜜", fx: { duration: 2, stability: 1, aura: "sparkle" } }
+});
+Object.assign(CONCEPT_TYPE, {
+  cloud: "wind", rain: "water", mirror: "fairy", thread: "normal",
+  horn: "rock", seed: "forest", root: "forest", honey: "fairy"
+});
+{
+  const bi = TYPE_PRIORITY.indexOf("beast");
+  const add = ["cloud", "rain", "mirror", "root", "seed", "honey", "thread", "horn"];
+  TYPE_PRIORITY.splice(bi < 0 ? TYPE_PRIORITY.length : bi, 0, ...add);
+}
+Object.assign(RESONANCE, {
+  cloud: { name: "雲海", desc: "雲が重なって雲海になる。漂って長く回る", fx: { mobility: 4, duration: 3, dmgMul: 0.95, aura: "steam" } },
+  rain: { name: "大雨", desc: "雨が重なって大雨になる。当たるたびに相手が弱る", fx: { drain: 0.3, mobility: 3, duration: 2, aura: "steam" } },
+  mirror: { name: "鏡の世界", desc: "鏡が重なって鏡の世界になる。相手の動きを映して崩す", fx: { destabilize: 4, stability: 3, aura: "sparkle" } },
+  thread: { name: "糸の束縛", desc: "糸が重なって絡め取る。相手を崩して長く回る", fx: { destabilize: 5, duration: 3 } },
+  horn: { name: "大角", desc: "角が重なって大角になる。強く当たる", fx: { attack: 4, stability: 2 } },
+  seed: { name: "発芽", desc: "種が重なって芽吹く。大きく育つ", fx: { grow: true, duration: 3 } },
+  root: { name: "根付く力", desc: "根が重なって深く根付く。安定して長く回る", fx: { stability: 5, duration: 2 } },
+  honey: { name: "蜜の罠", desc: "蜜が重なって罠になる。当たるたびに相手が弱る", fx: { drain: 0.25, duration: 3, aura: "sparkle" } }
+});
+// v22 概念の「性質」（v21 の性質マトリクスへ後で合流させる）
+const CONCEPT_NATURE_V22 = {
+  cloud: ["wet", "swift"], rain: ["wet"], mirror: ["bright", "hard"], thread: ["soft"],
+  horn: ["hard", "sharp"], seed: ["alive"], root: ["alive", "heavy"], honey: ["soft"]
+};
+
+// ---- v22: 新概念を中心にした手書き相性 ----
+SYNERGIES.push(
+  { pair: ["cloud", "wind"], name: "雲風", desc: "雲が風に流れて速く漂う", fx: { mobility: 6, duration: 2, aura: "steam" } },
+  { pair: ["cloud", "rain"], name: "雨雲", desc: "雲が雨を呼ぶ。当たるたびに相手がじわじわ弱る", fx: { drain: 0.25, mobility: 3, aura: "steam" } },
+  { pair: ["rain", "thunder"], name: "雷雨", desc: "雨に雷が走る。当たるたびに電気が走る", fx: { zap: 0.3, mobility: 3, aura: "electric" } },
+  { pair: ["rain", "earth"], name: "恵みの雨", desc: "雨が大地を潤す。安定して長く回る", fx: { duration: 3, stability: 2 } },
+  { pair: ["mirror", "light"], name: "反射の光", desc: "鏡が光を反射して強く当たる", fx: { attack: 4, stability: 2, aura: "sparkle" } },
+  { pair: ["mirror", "moon"], name: "月鏡", desc: "鏡が月を映す。静かに長く回る", fx: { stability: 3, duration: 3, aura: "sparkle" } },
+  { pair: ["thread", "chain"], name: "絡まる束縛", desc: "糸と鎖が絡み合って相手を崩す", fx: { destabilize: 5, duration: 2 } },
+  { pair: ["thread", "wind"], name: "風の糸", desc: "糸が風に舞って絡む。相手を崩す", fx: { mobility: 4, destabilize: 2 } },
+  { pair: ["horn", "beast"], name: "獣の角", desc: "獣の角は強く突く", fx: { attack: 5, stability: 1 } },
+  { pair: ["horn", "dragon"], name: "竜の角", desc: "竜の角は硬く強い", fx: { attack: 5, stability: 2 } },
+  { pair: ["seed", "earth"], name: "発芽の大地", desc: "大地で種が芽吹く。大きく育つ", fx: { grow: true, duration: 3 } },
+  { pair: ["seed", "water"], name: "芽吹き", desc: "水を得て種が芽吹く。大きく育つ", fx: { grow: true, duration: 2 } },
+  { pair: ["root", "earth"], name: "大地の根", desc: "根が大地に深く張る。どっしり安定する", fx: { stability: 6, duration: 2 } },
+  { pair: ["root", "wood"], name: "木の根", desc: "木の根が絡んで安定する。長く回る", fx: { stability: 5, duration: 3 } },
+  { pair: ["honey", "sweet"], name: "甘い蜜", desc: "甘さと蜜が重なってねっとり絡む。当たるたびに相手が弱る", fx: { duration: 4, drain: 0.2, aura: "sparkle" } },
+  { pair: ["honey", "flower"], name: "花の蜜", desc: "花の蜜が香る。長く回る", fx: { duration: 3, aura: "petal" } },
+  { pair: ["cloud", "ice"], name: "凍る雲", desc: "雲が凍って舞う。触れた相手を冷やす", fx: { freeze: true, mobility: 2 } },
+  { pair: ["rain", "ice"], name: "氷雨", desc: "冷たい雨が当たる。触れた相手を冷やす", fx: { freeze: true, attack: 2 } }
+);
+CONCEPT_PAIR_RULES.push(
+  { pair: ["cloud", "sea"], name: "海の雲", desc: "海の上の雲は厚く漂う", fx: { mobility: 3, duration: 2, aura: "steam" } },
+  { pair: ["cloud", "sky"], name: "空の雲", desc: "空の雲は軽く速く流れる", fx: { mobility: 4, duration: 1 } },
+  { pair: ["mirror", "star"], name: "星鏡", desc: "鏡が星を映して輝く", fx: { attack: 3, aura: "sparkle" } },
+  { pair: ["mirror", "ice"], name: "氷の鏡", desc: "氷の鏡は冷たく映す。触れた相手を冷やす", fx: { freeze: true, stability: 2 } },
+  { pair: ["thread", "blade"], name: "刃の糸", desc: "糸が刃に絡む。鋭く崩す", fx: { attack: 3, destabilize: 2 } },
+  { pair: ["horn", "metal"], name: "鋼の角", desc: "角が鋼のように硬くなる", fx: { attack: 4, stability: 2 } },
+  { pair: ["seed", "flower"], name: "花の種", desc: "花の種が長く受け継がれる", fx: { duration: 3, aura: "petal" } },
+  { pair: ["root", "water"], name: "水の根", desc: "根が水を吸って長く回る", fx: { duration: 3, stability: 2 } },
+  { pair: ["honey", "insect"], name: "虫を呼ぶ蜜", desc: "蜜が虫を呼ぶ。速く集まって当たる", fx: { mobility: 3, duration: 2 } },
+  { pair: ["rain", "wind"], name: "雨風", desc: "雨と風が荒れる。速く流れ込む", fx: { mobility: 5, attack: 1 } }
+);
+TRIPLE_SYNERGIES.push(
+  { trio: ["cloud", "rain", "thunder"], name: "嵐", desc: "雲・雨・雷がそろって嵐になる。当たるたびに電気が走る", fx: { zap: 0.35, mobility: 5, attack: 3, aura: "electric" } },
+  { trio: ["seed", "root", "earth"], name: "大樹の芽", desc: "種・根・大地がそろって大樹の芽になる。大きく育って安定する", fx: { grow: true, stability: 5, duration: 4 } },
+  { trio: ["mirror", "light", "star"], name: "鏡の星空", desc: "鏡・光・星がそろって鏡の星空になる", fx: { attack: 5, duration: 3, aura: "sparkle" } },
+  { trio: ["honey", "sweet", "flower"], name: "甘い花園", desc: "蜜・甘さ・花がそろって甘い花園になる。当たるたびに相手が弱る", fx: { drain: 0.3, duration: 5, aura: "petal" } },
+  { trio: ["horn", "beast", "dragon"], name: "獣竜の角", desc: "角・獣・竜がそろって獣竜の角になる。強く当たる", fx: { attack: 7, stability: 2 } },
+  { trio: ["thread", "chain", "dark"], name: "絡む闇", desc: "糸・鎖・闇がそろって絡む闇になる。相手を絡めて崩す", fx: { destabilize: 7, drain: 0.2, aura: "dark" } }
+);
+
 // ---- v21: 概念の「性質」マトリクス → 手書きの無い全ペアに名前つき相性を自動生成 ----
 // 性質（hot/cold/wet/dry/hard/soft/bright/dark/alive/swift/heavy/sharp/calm）の
 // 組み合わせで、起こることが説明できる相性だけを作る。手書きが常時優先され、
@@ -3773,8 +3872,14 @@ function natureInteractV21(a, b) {
   if (both("heavy", "swift")) return { theme: "重い疾風", fx: { attack: 3, weight: 2, mobility: 2 }, desc: "重さと速さを兼ねて当たる" };
   if (both("soft", "alive")) return { theme: "柔らかな命", fx: { grow: true, duration: 2 }, desc: "柔らかな命が大きく育つ" };
   if (either("calm") && (either("alive") || either("soft"))) return { theme: "静けさ", fx: { stability: 3, duration: 2 }, desc: "静かな性質が重なって安定し、長く回る" };
+  // v22: 性質の組み合わせをさらに3つ（摩擦の静電気／潤う命／重い氷）。
+  //      発動する相性（帯電・合体・凍結）の入口を広げて、対戦中の発動率を上げる
+  if (both("hard", "swift")) return { theme: "摩擦の静電気", fx: { zap: 0.13, attack: 1 }, desc: "硬いものが速くこすれて静電気が走る。当たるたびに小さな電気が走る" };
+  if (both("wet", "alive")) return { theme: "潤う命", fx: { grow: true, duration: 2 }, desc: "水に潤った命が大きく育つ" };
+  if (both("cold", "heavy")) return { theme: "重い氷", fx: { freeze: true, weight: 2 }, desc: "重い氷がのしかかる。触れた相手を冷やす" };
   return null;
 }
+Object.assign(CONCEPT_NATURE_V21, CONCEPT_NATURE_V22); // v22: 新概念の性質を合流（自動生成の前に）
 const GENERATED_PAIR_RULES_V21 = [];
 {
   const covered = new Set();
@@ -3845,6 +3950,34 @@ makeTop = function(s, idx) {
     if (aff.mobility) t.s.mobility = clamp(t.s.mobility + aff.mobility, 5, 97);
     if (aff.decay) t.s.decay = clamp(t.s.decay + aff.decay, 1.2, 5.6);
     if (aff.spinMul) { t.spinMax = t.spinMax * aff.spinMul; t.spin = t.spinMax; }
+  }
+  return t;
+};
+
+// ---- v22 プラスアルファ: フィールド×概念の相性（小さな効き目。属性表の土台は壊さない） ----
+// その場所で「らしい」概念が少しだけ伸びる／鈍る。効き目は属性版より小さく、
+// 言葉の組み立て（comboWords）から概念を拾って適用する
+const FIELD_CONCEPT_AFFINITY_V22 = {
+  burst: { fire: { attack: 2 }, lava: { attack: 2 }, bomb: { attack: 1 }, oil: { attack: 1 }, smoke: { attack: 1 } },
+  blast: { wind: { mobility: 3 }, sky: { mobility: 3 }, cloud: { mobility: 2 }, speed: { mobility: 2 } },
+  stop: { earth: { decay: -0.25 }, shell: { decay: -0.2 }, root: { decay: -0.2 }, honey: { decay: 0.2 } },
+  slide: { ice: { mobility: 2 }, snow: { mobility: 2 }, crystal: { stability: 2 }, mirror: { mobility: 1 } }
+};
+const __makeTopBaseV22 = makeTop;
+makeTop = function(s, idx) {
+  const t = __makeTopBaseV22(s, idx);
+  const affs = FIELD_CONCEPT_AFFINITY_V22[curField];
+  if (affs && s.comboWords) {
+    const cs = new Set();
+    for (const w of s.comboWords) for (const c of conceptsOf(w)) cs.add(c);
+    for (const c of cs) {
+      const aff = affs[c];
+      if (!aff) continue;
+      if (aff.attack) t.s.attack = clamp(t.s.attack + aff.attack, 18, 96);
+      if (aff.mobility) t.s.mobility = clamp(t.s.mobility + aff.mobility, 5, 97);
+      if (aff.stability) t.s.stability = clamp(t.s.stability + aff.stability, 25, 97);
+      if (aff.decay) t.s.decay = clamp(t.s.decay + aff.decay, 1.2, 5.6);
+    }
   }
   return t;
 };
@@ -4214,6 +4347,64 @@ window.__pgV21 = {
   paintPattern: paintPatternV21
 };
 
+// ============================================================
+//  v22: 形の一意化（辞書の全言葉に専用の異なる形を付ける仕上げ）
+//  v21 の個体差は係数が量子化（5×5×3段階）されていたため、同じテンプレート・
+//  同じ系統の言葉が何万語も集まると署名（72方向の半径プロファイル）が
+//  衝突した（実測: 衝突する言葉 15,979語）。v22 では連続係数の調和ワープと
+//  「署名のビンをずらす細い突起」を全形（字形も含む）に重ね、言葉ごとに
+//  必ず違う輪郭にする。決定的（同じ言葉はいつも同じ形）
+// ============================================================
+function uniquenessWarpV22(pts, text, scale) {
+  const rand = mulberry32(hashSeed(text + "#v22uniq"));
+  const hs = [];
+  for (let k = 0; k < 4; k++) hs.push({ n: 2 + k, a: (rand() * 2 - 1) * 0.05 * scale, p: rand() * Math.PI * 2 });
+  // 署名のビンを確実にずらす細い突起は2方向（頂点の少ない形でもどれかが効くように）
+  const spikes = [];
+  for (let k = 0; k < 2; k++) spikes.push({
+    dir: Math.floor(rand() * 72) * (Math.PI * 2 / 72),
+    amp: (rand() < 0.5 ? -1 : 1) * (0.03 + rand() * 0.02) * scale
+  });
+  let out = pts.map(([x, y]) => {
+    const th = Math.atan2(y, x), d = Math.hypot(x, y) || 1e-4;
+    let f = 1;
+    for (const h of hs) f += h.a * Math.cos(h.n * (th - h.p));
+    for (const sp of spikes) {
+      const dd = Math.abs(angDiff(th, sp.dir));
+      f += sp.amp * Math.exp(-(dd * dd) / (2 * 0.055 * 0.055));
+    }
+    const nd = d * f;
+    return [x / d * nd, y / d * nd];
+  });
+  let m = 0; for (const [x, y] of out) m = Math.max(m, Math.hypot(x, y));
+  if (m > 0) out = out.map(([x, y]) => [x / m, y / m]);
+  return out;
+}
+const __generateShapeBaseV22 = generateShape;
+generateShape = function(text, adj) {
+  const shape = __generateShapeBaseV22(text, adj);
+  try {
+    const w = (text || "").trim();
+    if (w && shape.pts && shape.pts.length >= 3) {
+      const isGlyph = (shape.explain || []).some(l => l.indexOf("字形そのまま") >= 0);
+      const pts = uniquenessWarpV22(shape.pts, w, isGlyph ? 0.55 : 1);
+      shape.pts = pts;
+      let tSum = 0; for (const [x, y] of pts) tSum += Math.hypot(x, y);
+      shape.rMean = tSum / pts.length;
+      shape.individual = true;
+      shape.explain.push("一意化: 言葉の響きから決まる細かい輪郭の個性で、ほかの言葉と形が重ならないようにした（v22）");
+    }
+  } catch (e) { /* v22の拡張で失敗しても、元の形でそのまま遊べるようにする */ }
+  return shape;
+};
+
+// ---- v22 検証用フック ----
+window.__pgV22 = {
+  version: "v22",
+  counts: () => window.__pgV21.counts(),
+  fieldConceptAffinity: FIELD_CONCEPT_AFFINITY_V22
+};
+
 // ランダムな重ね合わせ（日本語3語、重複なし）を丸ごと作る（v10.2で3語に統一）
 function randomComboWords(forceN) {
   const n = forceN || 3;
@@ -4540,7 +4731,7 @@ renderModeUI();
 const cv = document.getElementById("stage");
 const cx2 = cv.getContext("2d");
 const CX = 360, CY = 360, STADIUM_R = 322;
-const battle = { state: "idle", tops: [], parts: [], rings: [], texts: [], debris: [], trails: [], scratches: [], t: 0, shake: 0, winner: -1, ringOut: false, firstHitAt: 0, hitstop: 0, finishKind: null, centerHits: 0, totalHits: 0, blowOff: false, lastBlow: null,
+const battle = { state: "idle", tops: [], parts: [], rings: [], flashes: [], texts: [], debris: [], trails: [], scratches: [], t: 0, shake: 0, winner: -1, ringOut: false, firstHitAt: 0, hitstop: 0, finishKind: null, centerHits: 0, totalHits: 0, blowOff: false, lastBlow: null,
   phaseT: 0, finishShown: false, launchFrom: [], cam: { x: CX, y: CY, z: 1 }, streaks: [], flash: 0, camPunch: 0 };
 const busy = () => battle.state !== "idle" && battle.state !== "done";
 // 高解像度対応（v6）: デバイスピクセル比に合わせて内部解像度を上げ、論理座標（720）は維持する
@@ -4599,7 +4790,7 @@ function startBattle() {
     const words = battleWords[i];
     if (words.length >= 2 && recordDiscovery(words, srcStats[i])) battle.newDiscoveries.push(words.join("＋"));
   }
-  battle.parts = []; battle.rings = []; battle.texts = []; battle.debris = []; battle.trails = []; battle.scratches = []; battle.streaks = [];
+  battle.parts = []; battle.rings = []; battle.flashes = []; battle.texts = []; battle.debris = []; battle.trails = []; battle.scratches = []; battle.streaks = [];
   battle.finishKind = null; battle.centerHits = 0; battle.totalHits = 0; battle.blowOff = false; battle.lastBlow = null; battle.lastDealT = -9;
   battle.t = 0; battle.winner = -1; battle.ringOut = false; battle.firstHitAt = 0; battle.hitstop = 0;
   battle.typeFxCount = 0; battle.lastTypeCallT = -9;
@@ -4793,14 +4984,15 @@ function breakLayer(top, L, atkTop) {
 // v9: 相性のオーラの色（対戦中の演出用）
 const AURA_COLORS = { fire: "#ff8a3c", electric: "#bfe6ff", steam: "#eef4ff", frost: "#aee6ff", petal: "#ffc7dd", sparkle: "#fff3b0", dark: "#b3a6ff" };
 
-function spawnSparks(x, y, n, color) {
+function spawnSparks(x, y, n, color, big) {
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, sp = 60 + Math.random() * 240;
     // z/vz: 火花の高さ。重力で落ちて床で跳ねるために持つ
-    battle.parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, z: 2 + Math.random() * 5, vz: 130 + Math.random() * 260, life: 0.6, color });
+    // fx: v22 描画スケール（フィールドの衝突エフェクトは大きく描く）
+    battle.parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, z: 2 + Math.random() * 5, vz: 130 + Math.random() * 260, life: 0.6, color, fx: big ? 2 : 1 });
   }
   // エフェクト上限（スマホで重くならないためのキャップ）
-  if (battle.parts.length > 200) battle.parts.splice(0, battle.parts.length - 200);
+  if (battle.parts.length > 460) battle.parts.splice(0, battle.parts.length - 460);
 }
 
 // v11: 属性エフェクトの粒。属性ごとに形と色が違う（炎=炎の粒、水=水滴、雷=稲妻、氷=結晶、森/虫=葉、妖=星、毒/霊/闇=煙、土/岩=破片）
@@ -4851,17 +5043,21 @@ function drawTypePart(ctx, p) {
     ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(0, -3.6); ctx.lineTo(3.2, 2.6); ctx.lineTo(-3.2, 2.6); ctx.closePath(); ctx.fill();
     ctx.restore();
   } else if (k === "mud") {
-    // v14: 泥はね（止まる沼）。飛沫の粒＋床に残るはね跡
-    ctx.fillStyle = c; ctx.beginPath(); ctx.arc(hx, hy, 3.3, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "rgba(96,70,32,.55)"; ctx.beginPath(); ctx.ellipse(p.x, p.y, 4.6, 1.9, 0, 0, Math.PI * 2); ctx.fill();
+    // v14: 泥はね（止まる沼）。飛沫の粒＋床に残るはね跡（v22: fx で拡大）
+    const fs = p.fx || 1;
+    ctx.fillStyle = c; ctx.beginPath(); ctx.arc(hx, hy, 3.3 * fs, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "rgba(96,70,32,.55)"; ctx.beginPath(); ctx.ellipse(p.x, p.y, 4.6 * fs, 1.9 * fs, 0, 0, Math.PI * 2); ctx.fill();
   } else if (k === "snow") {
-    // v19: 吹雪の粒（氷の鏡の衝突）。白い雪が丸く柔らかく舞う
-    ctx.fillStyle = c; ctx.beginPath(); ctx.arc(hx, hy, 3.1, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.beginPath(); ctx.arc(hx - 0.7, hy - 0.7, 1.4, 0, Math.PI * 2); ctx.fill();
+    // v19: 吹雪の粒（氷の鏡の衝突）。白い雪が丸く柔らかく舞う（v22: fx で拡大＋柔らかい下地）
+    const fs = p.fx || 1;
+    if (fs > 1) { ctx.fillStyle = "rgba(230,246,255,.35)"; ctx.beginPath(); ctx.arc(hx, hy, 3.1 * fs * 1.9, 0, Math.PI * 2); ctx.fill(); }
+    ctx.fillStyle = c; ctx.beginPath(); ctx.arc(hx, hy, 3.1 * fs, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.beginPath(); ctx.arc(hx - 0.7 * fs, hy - 0.7 * fs, 1.4 * fs, 0, Math.PI * 2); ctx.fill();
   } else if (k === "iceshave") {
-    // v19: 削り氷の粒（氷の鏡の滑走）。薄く鋭い氷の欠片が回りながら飛ぶ
+    // v19: 削り氷の粒（氷の鏡の滑走）。薄く鋭い氷の欠片が回りながら飛ぶ（v22: fx で拡大）
+    const fs = p.fx || 1;
     ctx.save(); ctx.translate(hx, hy); ctx.rotate(p.life * 11);
-    ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(0, 0, 3.8, 1.3, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(0, 0, 3.8 * fs, 1.3 * fs, 0, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   } else {
     ctx.fillStyle = c; ctx.beginPath(); ctx.arc(hx, hy, 2.2, 0, Math.PI * 2); ctx.fill();
@@ -5018,44 +5214,57 @@ function drawAmb(ctx) {
   ctx.globalAlpha = 1;
 }
 // v14: 衝突点に出る場所固有のエフェクト（見た目のみ。ダメージ計算には触れない）
+// v22: 実プレイで見えなかった反省から全面強化。①粒を約2.3倍に拡大（p.fx）
+//      ②衝突点にフィールド色の閃光（battle.flashes）を必ず出す
+//      ③稲妻の寿命を 0.2→0.42 秒に延長し太く光らせる
+//      ④爆発の輪は大きく速く、泥は常駐の泡と区別できる濃い染み＋大粒で出す
 function spawnFieldHitFX(x, y, impact) {
   const n = Math.round(Math.min(12, 4 + impact / 30));
+  const flash = (color, r, add) => {
+    battle.flashes.push({ x, y, r, life: 0.3, max: 0.3, color, add: !!add });
+    if (battle.flashes.length > 24) battle.flashes.splice(0, battle.flashes.length - 24);
+  };
   if (curField === "burst") {
-    // 爆発: オレンジの火花＋煙＋広がる爆発の輪（v17: ぶつかるたびに「爆ぜる」見た目にする）
-    spawnSparks(x, y, n, "#ff7a3c");
-    spawnSparks(x, y, Math.max(3, Math.round(n / 2)), "#ffd76a");
-    for (let i = 0; i < 4; i++) ambPush({ kind: "smoke", x: x + (Math.random() - 0.5) * 18, y: y + (Math.random() - 0.5) * 10, vx: (Math.random() - 0.5) * 22, vy: -20 - Math.random() * 18, life: 1 + Math.random() * 0.4, max: 1.4, seed: Math.random() * 9 });
-    ambPush({ kind: "boom", x, y, r: 6, life: 0.4, max: 0.4, seed: Math.random() * 9 });
-    if (impact > 130) ambPush({ kind: "boom", x: x + (Math.random() - 0.5) * 14, y: y + (Math.random() - 0.5) * 10, r: 4, life: 0.5, max: 0.5, seed: Math.random() * 9 });
-    battle.rings.push({ x, y, r: 9, life: 0.3, max: 0.3, strong: false });
+    // 爆発: オレンジの火花（大）＋煙＋大きく広がる爆発の輪＋橙の閃光
+    spawnSparks(x, y, n + 4, "#ff7a3c", true);
+    spawnSparks(x, y, Math.max(4, Math.round(n / 2)), "#ffd76a", true);
+    for (let i = 0; i < 5; i++) ambPush({ kind: "smoke", x: x + (Math.random() - 0.5) * 26, y: y + (Math.random() - 0.5) * 14, vx: (Math.random() - 0.5) * 26, vy: -26 - Math.random() * 22, life: 1.1 + Math.random() * 0.4, max: 1.5, seed: Math.random() * 9 });
+    ambPush({ kind: "boom", x, y, r: 18, life: 0.5, max: 0.5, seed: Math.random() * 9 });
+    if (impact > 110) ambPush({ kind: "boom", x: x + (Math.random() - 0.5) * 18, y: y + (Math.random() - 0.5) * 12, r: 10, life: 0.55, max: 0.55, seed: Math.random() * 9 });
+    battle.rings.push({ x, y, r: 16, life: 0.36, max: 0.36, strong: true });
+    flash("255,166,66", 52 + impact * 0.11, true);
     if (impact > 170) { battle.flash = Math.max(battle.flash, 0.32); battle.shake = Math.max(battle.shake, 4.5); }
   } else if (curField === "slide") {
-    // 吹雪: 白い雪と氷の粒が舞い散る（v19: 氷の衝突は吹雪で見せる）＋結晶の破片も少し
-    const bn = Math.round(Math.min(22, 10 + impact / 9));
+    // 吹雪: 白い雪と氷の粒（大）が舞い散る＋氷色の閃光＋結晶の破片
+    const bn = Math.round(Math.min(30, 14 + impact / 8));
     for (let i = 0; i < bn; i++) {
-      const a = Math.random() * Math.PI * 2, s = 60 + Math.random() * 190;
-      battle.parts.push({ x, y, vx: Math.cos(a) * s + 46, vy: Math.sin(a) * s * 0.6, z: 2 + Math.random() * 5, vz: 120 + Math.random() * 200, life: 0.7 + Math.random() * 0.5, color: i % 3 ? "#ffffff" : "#cfeeff", kind: "snow" });
+      const a = Math.random() * Math.PI * 2, s = 70 + Math.random() * 220;
+      battle.parts.push({ x, y, vx: Math.cos(a) * s + 46, vy: Math.sin(a) * s * 0.6, z: 2 + Math.random() * 5, vz: 120 + Math.random() * 200, life: 0.8 + Math.random() * 0.5, color: i % 3 ? "#ffffff" : "#cfeeff", kind: "snow", fx: 2.3 });
     }
-    if (battle.parts.length > 300) battle.parts.splice(0, battle.parts.length - 300);
+    if (battle.parts.length > 460) battle.parts.splice(0, battle.parts.length - 460);
     window.__pgFxCount.snow += bn;
-    spawnTypeFX(x, y, "ice", Math.max(3, Math.round(n / 2)));
-    for (let i = 0; i < 3; i++) ambPush({ kind: "glint", x: x + (Math.random() - 0.5) * 44, y: y + (Math.random() - 0.5) * 30, life: 0.8, max: 0.8, seed: Math.random() * 9 });
+    spawnTypeFX(x, y, "ice", Math.max(4, Math.round(n / 2)));
+    for (let i = 0; i < 4; i++) ambPush({ kind: "glint", x: x + (Math.random() - 0.5) * 56, y: y + (Math.random() - 0.5) * 38, life: 0.9, max: 0.9, seed: Math.random() * 9 });
+    flash("186,232,255", 46 + impact * 0.09, true);
   } else if (curField === "stop") {
-    // 泥: 泥はねの飛沫
-    for (let i = 0; i < n + 3; i++) {
-      const a = Math.random() * Math.PI * 2, s = 40 + Math.random() * 130;
-      battle.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s * 0.5, z: 2 + Math.random() * 4, vz: 130 + Math.random() * 170, life: 0.5 + Math.random() * 0.2, color: "#8a6a34", kind: "mud" });
+    // 泥: 大粒の泥はね＋濃い泥の染み（常駐の泡との区別）＋茶色の輪
+    for (let i = 0; i < n + 6; i++) {
+      const a = Math.random() * Math.PI * 2, s = 45 + Math.random() * 150;
+      battle.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s * 0.5, z: 2 + Math.random() * 4, vz: 140 + Math.random() * 190, life: 0.6 + Math.random() * 0.25, color: i % 4 ? "#7d5c26" : "#a8843e", kind: "mud", fx: 2.3 });
     }
-    if (battle.parts.length > 280) battle.parts.splice(0, battle.parts.length - 280);
+    if (battle.parts.length > 460) battle.parts.splice(0, battle.parts.length - 460);
+    battle.rings.push({ x, y, r: 13, life: 0.34, max: 0.34, strong: false, color: "#6e5222" });
+    flash("84,62,26", 44 + impact * 0.09, false);
   } else if (curField === "blast") {
-    // 雷: 衝突点からギザギザの稲妻が放射状に走る（v17: 吹き飛ぶ台は雷の場所として見せる）
-    const bolts = impact > 170 ? 3 : 2;
+    // 雷: 衝突点からギザギザの稲妻が放射状に走る（v22: 寿命0.42秒・太く・本数増）＋青白い閃光
+    const bolts = impact > 170 ? 4 : 3;
     for (let i = 0; i < bolts; i++) {
-      const a = Math.random() * Math.PI * 2, len = 34 + Math.random() * 42 + impact * 0.08;
-      battle.arcs.push({ x1: x, y1: y, x2: x + Math.cos(a) * len, y2: y + Math.sin(a) * len, life: 0.2, max: 0.2 });
+      const a = Math.random() * Math.PI * 2, len = 46 + Math.random() * 56 + impact * 0.1;
+      battle.arcs.push({ x1: x, y1: y, x2: x + Math.cos(a) * len, y2: y + Math.sin(a) * len, life: 0.42, max: 0.42 });
     }
-    spawnSparks(x, y, Math.max(3, Math.round(n / 2)), "#bfe6ff");
-    spawnSparks(x, y, 2, "#ffffff");
+    spawnSparks(x, y, Math.max(4, Math.round(n / 2)), "#bfe6ff", true);
+    spawnSparks(x, y, 3, "#ffffff", true);
+    flash("196,214,255", 48 + impact * 0.1, true);
     if (impact > 200) battle.flash = Math.max(battle.flash, 0.22);
   } else {
     // 標準: 火花を少し厚く（デフォルトの火花の増量）
@@ -5337,12 +5546,20 @@ function collide(a, b) {
       }
     }
   }
+  // v22: 削り合い（本気の激突でない接触）でも場所のエフェクトを軽く出す。
+  //      v21 までは本気の激突の瞬間だけで、出番が少なく「見えない」と感じさせた
+  if (dmgScale !== 1 && battle.state === "fight" && curField !== "standard" && battle.t - (battle.fxGrindT || -9) > 0.09) {
+    battle.fxGrindT = battle.t;
+    spawnFieldHitFX(hitX, hitY, impact * 0.5);
+    if (window.PG3D && PG3D.hitFX) { try { PG3D.hitFX(hitX, hitY, impact * 0.5); } catch (e) { /* 3Dが無くても対戦は続行 */ } }
+  }
   battle.rings.push({ x: hitX, y: hitY, r: 10, life: 0.32, max: 0.32, strong: maxDmg >= 6.5 });
   battle.shake = Math.min(10, impact / 42);
   // v15: 大きな一撃ほど「間（ヒットストップ）」を長くし、カメラも少し押し込んで見せ場にする
   if (maxDmg >= 6.5) battle.hitstop = Math.max(battle.hitstop, maxDmg >= 15 ? 0.10 : maxDmg >= 11 ? 0.075 : 0.055);
   if (maxDmg >= 11) battle.camPunch = Math.max(battle.camPunch, 0.05);
   AU.clank(maxDmg, impact);
+  if (curField !== "standard") AU.fieldHit(curField, impact); // v22: フィールド別の衝突音を薄く重ねる
   // 床の傷: 強い激突ほど長く残る傷が付く（削り合いは薄く）
   battle.scratches.push({ x: hitX, y: hitY, a: Math.random() * Math.PI,
     len: dmgScale === 1 ? 16 + impact * 0.14 : 9 + impact * 0.07,
@@ -5366,7 +5583,7 @@ function stepTop(t, dt, opp) {
       t.contactT += dt;
       // v10.2: 凍結の「冷え」は、削り合いの開始（0.35秒）を待たず、触れている間ずっとたまる
       if (opp.freeze && t.fx) {
-        t.fx.chill = Math.min(1, t.fx.chill + dt * 0.45);
+        t.fx.chill = Math.min(1, t.fx.chill + dt * 0.58); // v22: 冷えのたまりを少し速く（凍結の発動を確実に）
         if (t.fx.chill >= 0.55 && !t.fx.chillCalled) {
           t.fx.chillCalled = true;
           battle.texts.push({ x: t.x, y: t.y - t.r - 14, life: 1.1, txt: "凍りついた！", color: "#aee6ff" });
@@ -5521,15 +5738,21 @@ function stepTop(t, dt, opp) {
   //      かわし切れず当たることもあるので「当たらないので試合にならない」にはならない
   if (v19on("windSlip") && t.type11 === "wind" && t.air <= 0 && opp && !opp.out && !opp.burst && !opp.toppled) {
     const wdx = t.x - opp.x, wdy = t.y - opp.y, wd = Math.hypot(wdx, wdy) || 1;
-    const wRange = (t.r + opp.r) * 3.2;
+    const wRange = (t.r + opp.r) * 3.9; // v22: かわし始める距離を広げた（v19: 3.2）
     if (wd < wRange) {
       const closing = -(((opp.vx - t.vx) * wdx) + ((opp.vy - t.vy) * wdy)) / wd; // 相手が自分へ近づく速さ
       const wDir = t.idx === 0 ? 1 : -1;
-      const wtx = -wdy / wd * wDir, wty = wdx / wd * wDir;
+      let wtx = -wdy / wd * wDir, wty = wdx / wd * wDir;
+      // v22: 外周では滑る向きを内側へ切り替える（横滑りで自ら場外へ出ないため）
+      const cdx = t.x - CX, cdy = t.y - CY, cdd = Math.hypot(cdx, cdy) || 1;
+      if (cdd > 185 && (wtx * cdx + wty * cdy) > 0) { wtx = -wtx; wty = -wty; }
       let wk = 0;
-      if (closing > 50) wk = (1 - wd / wRange) * 1750 * clamp(closing / 320, 0.35, 1.25);
+      // v22: 反応する接近速度を下げ（50→30）、横滑りの力も強めた（1750→2350）。
+      //      突進（ダッシュ）してくる相手は特にかわす。狙いは「風の試合でバースト・吹き飛びを起きにくく」
+      if (closing > 30) wk = (1 - wd / wRange) * 2350 * clamp(closing / 320, 0.35, 1.45);
+      if (opp.dashT > 0 && closing > 0) wk += 520;
       // 密着して削り合いになっても、風は横へ抜けて長居しない
-      if (wd < (t.r + opp.r) * 1.3) wk += 650;
+      if (wd < (t.r + opp.r) * 1.3) wk += 950;
       if (wk > 0) {
         ax += wtx * wk; ay += wty * wk;
         if (battle.windDbg) battle.windDbg.slips++;
@@ -6653,12 +6876,12 @@ function loop(ts) {
             if (Math.random() < 0.5) ambPush({ kind: "glint", x: t.x + (Math.random() - 0.5) * t.r, y: t.y + (Math.random() - 0.5) * t.r * 0.6, life: 0.7, max: 0.7, seed: Math.random() * 9 });
             // v19: 氷を削るエフェクト。削り氷の粒が進行方向の後ろへ飛び、白い削れ跡が床に残る
             const backA = Math.atan2(-t.vy, -t.vx);
-            const shN = spd > 260 ? 3 : 2;
+            const shN = spd > 260 ? 4 : 3;
             for (let j = 0; j < shN; j++) {
               const sa = backA + (Math.random() - 0.5) * 1.1, ss = 40 + Math.random() * 110;
-              battle.parts.push({ x: t.x + (Math.random() - 0.5) * t.r * 0.8, y: t.y + t.r * 0.3, vx: Math.cos(sa) * ss, vy: Math.sin(sa) * ss * 0.5, z: 1 + Math.random() * 2.5, vz: 90 + Math.random() * 130, life: 0.4 + Math.random() * 0.25, color: j % 2 ? "#ffffff" : "#d9f2ff", kind: "iceshave" });
+              battle.parts.push({ x: t.x + (Math.random() - 0.5) * t.r * 0.8, y: t.y + t.r * 0.3, vx: Math.cos(sa) * ss, vy: Math.sin(sa) * ss * 0.5, z: 1 + Math.random() * 2.5, vz: 90 + Math.random() * 130, life: 0.45 + Math.random() * 0.25, color: j % 2 ? "#ffffff" : "#d9f2ff", kind: "iceshave", fx: 1.7 });
             }
-            if (battle.parts.length > 300) battle.parts.splice(0, battle.parts.length - 300);
+            if (battle.parts.length > 460) battle.parts.splice(0, battle.parts.length - 460);
             window.__pgFxCount.iceshave += shN;
             if (Math.random() < 0.55) {
               battle.scratches.push({ x: t.x, y: t.y + t.r * 0.3, a: Math.atan2(t.vy, t.vx), len: 12 + Math.random() * 16 + spd * 0.03, alpha: 0.15 + Math.random() * 0.12, ice: true });
@@ -6666,7 +6889,7 @@ function loop(ts) {
               window.__pgFxCount.scrape++;
             }
           } else if (curField === "stop") {
-            for (let j = 0; j < 2; j++) battle.parts.push({ x: t.x + (Math.random() - 0.5) * t.r, y: t.y + t.r * 0.4, vx: (Math.random() - 0.5) * 120, vy: (Math.random() - 0.5) * 60, z: 1, vz: 90 + Math.random() * 80, life: 0.45, color: "#8a6a34", kind: "mud" });
+            for (let j = 0; j < 3; j++) battle.parts.push({ x: t.x + (Math.random() - 0.5) * t.r, y: t.y + t.r * 0.4, vx: (Math.random() - 0.5) * 120, vy: (Math.random() - 0.5) * 60, z: 1, vz: 90 + Math.random() * 80, life: 0.5, color: "#8a6a34", kind: "mud", fx: 1.5 });
           }
         }
       }
@@ -6764,7 +6987,7 @@ function loop(ts) {
     battle.rings.forEach(p => {
       p.r += 300 * dt;
       cx2.globalAlpha = Math.max(0, p.life / p.max) * (p.strong ? 0.95 : 0.55);
-      cx2.strokeStyle = "#ffe9a8"; cx2.lineWidth = p.strong ? 5 : 3;
+      cx2.strokeStyle = p.color || "#ffe9a8"; cx2.lineWidth = p.strong ? 5 : 3;
       cx2.beginPath(); cx2.arc(p.x, p.y, p.r, 0, Math.PI * 2); cx2.stroke();
     });
     cx2.globalAlpha = 1;
@@ -6784,15 +7007,37 @@ function loop(ts) {
       // 火花は四角でなく「飛ぶ筋」として描く: 頭は明るく、尾は速度の逆方向へ伸びる
       const hx = p.x, hy = p.y - p.z * 0.55;
       const sp = Math.hypot(p.vx, p.vy);
-      const tl = clamp(4 + sp * 0.03 + p.z * 0.22, 4, 20);
+      const fs = p.fx || 1; // v22: フィールド衝突の火花は太く・大きく
+      const tl = clamp(4 + sp * 0.03 + p.z * 0.22, 4, 20) * (1 + 0.35 * (fs - 1));
       const ux = sp > 1 ? p.vx / sp : 1, uy = sp > 1 ? p.vy / sp : 0;
       cx2.globalAlpha = Math.max(0, Math.min(1, p.life / 0.35));
-      cx2.strokeStyle = p.color; cx2.lineWidth = 2.4; cx2.lineCap = "round";
+      cx2.strokeStyle = p.color; cx2.lineWidth = 2.4 * fs; cx2.lineCap = "round";
       cx2.beginPath(); cx2.moveTo(hx, hy); cx2.lineTo(hx - ux * tl, hy - uy * tl - p.vz * 0.012); cx2.stroke();
       cx2.fillStyle = "#fff8e1";
-      cx2.beginPath(); cx2.arc(hx, hy, 1.6, 0, Math.PI * 2); cx2.fill();
+      cx2.beginPath(); cx2.arc(hx, hy, 1.6 * fs, 0, Math.PI * 2); cx2.fill();
     });
     cx2.globalAlpha = 1;
+    // v22: 衝突の閃光（フィールドの色で一瞬光る。沼だけは暗い染みとして描く）
+    if (battle.flashes && battle.flashes.length) {
+      battle.flashes = battle.flashes.filter(f => (f.life -= dt) > 0);
+      for (const f of battle.flashes) {
+        const fk = Math.max(0, f.life / f.max);
+        const rr = f.r * (1.3 - 0.3 * fk);
+        const gr = cx2.createRadialGradient(f.x, f.y, 1, f.x, f.y, rr);
+        if (f.add) {
+          cx2.globalCompositeOperation = "lighter";
+          gr.addColorStop(0, "rgba(" + f.color + "," + (0.55 * fk).toFixed(3) + ")");
+          gr.addColorStop(0.55, "rgba(" + f.color + "," + (0.22 * fk).toFixed(3) + ")");
+          gr.addColorStop(1, "rgba(" + f.color + ",0)");
+        } else {
+          gr.addColorStop(0, "rgba(" + f.color + "," + (0.40 * fk).toFixed(3) + ")");
+          gr.addColorStop(1, "rgba(" + f.color + ",0)");
+        }
+        cx2.fillStyle = gr;
+        cx2.beginPath(); cx2.arc(f.x, f.y, rr, 0, Math.PI * 2); cx2.fill();
+        cx2.globalCompositeOperation = "source-over";
+      }
+    }
     battle.texts = battle.texts.filter(p => (p.life -= dt) > 0);
     battle.texts.forEach(p => {
       p.y -= 34 * dt;
@@ -6804,18 +7049,25 @@ function loop(ts) {
     // v10: 相性の継続効果の見た目（帯電の弧・放電のバチバチ・凍りつきの白さ）
     battle.arcs = (battle.arcs || []).filter(p => (p.life -= dt) > 0);
     battle.arcs.forEach(p => {
-      cx2.globalAlpha = Math.max(0, p.life / p.max) * 0.95;
-      cx2.strokeStyle = "#cfeaff"; cx2.lineWidth = 2.6; cx2.lineCap = "round";
-      cx2.beginPath();
-      const seg = 7;
-      for (let i = 0; i <= seg; i++) {
-        const k = i / seg;
-        const jx = i === 0 || i === seg ? 0 : (Math.random() - 0.5) * 26;
-        const jy = i === 0 || i === seg ? 0 : (Math.random() - 0.5) * 26;
-        const px = p.x1 + (p.x2 - p.x1) * k + jx, py = p.y1 + (p.y2 - p.y1) * k + jy;
-        i ? cx2.lineTo(px, py) : cx2.moveTo(px, py);
-      }
-      cx2.stroke();
+      const path = () => {
+        cx2.beginPath();
+        const seg = 7;
+        for (let i = 0; i <= seg; i++) {
+          const k = i / seg;
+          const jx = i === 0 || i === seg ? 0 : (Math.random() - 0.5) * 26;
+          const jy = i === 0 || i === seg ? 0 : (Math.random() - 0.5) * 26;
+          const px = p.x1 + (p.x2 - p.x1) * k + jx, py = p.y1 + (p.y2 - p.y1) * k + jy;
+          i ? cx2.lineTo(px, py) : cx2.moveTo(px, py);
+        }
+      };
+      const la = Math.max(0, p.life / p.max);
+      // v22: 稲妻は「光のにじみ（太く薄く）＋芯（細く明るく）」の2度描きで見えるようにする
+      cx2.globalAlpha = la * 0.30;
+      cx2.strokeStyle = "#7ab8ff"; cx2.lineWidth = 7; cx2.lineCap = "round";
+      path(); cx2.stroke();
+      cx2.globalAlpha = la * 0.95;
+      cx2.strokeStyle = "#cfeaff"; cx2.lineWidth = 2.8;
+      path(); cx2.stroke();
     });
     cx2.globalAlpha = 1;
     for (const t of battle.tops) {
@@ -7141,6 +7393,83 @@ const AU = {
       o.connect(og); og.connect(this.seGain);
       o.start(t); o.stop(t + 0.4);
     });
+  },
+  // v22: フィールド別の衝突音（合成のみ・外部素材なし）。通常の衝突音（clank）に
+  //      「薄く」重ねるためのもので、音量は clank の 1/3 以下に抑える。
+  //      爆ぜる原=爆発（低いドン＋破裂ノイズ）／吹き飛ぶ台=雷（放電ノイズ）／
+  //      止まる沼=沼（くぐもった泡の音）／氷の鏡=氷（甲高い砕け＋滑りノイズ）
+  lastFieldHit: 0,
+  fieldHit(field, impact) {
+    if (!this.ctx || this.muted) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastFieldHit < 90) return; // 連打の間引き
+    this.lastFieldHit = nowMs;
+    const t = this.ctx.currentTime;
+    const k = clamp(impact / 320, 0.25, 1);   // 衝突の強さ 0.25〜1
+    const g0 = 0.13 * k;                      // 薄さの基準（clank の主音より十分小さい）
+    const out = this.seGain || this.master;
+    if (!out) return;
+    const noise = (dur) => {
+      const s = this.ctx.createBufferSource();
+      s.buffer = this.noiseBuffer(); s.loop = true;
+      s.start(t); s.stop(t + dur + 0.05);
+      return s;
+    };
+    try {
+      if (field === "burst") {
+        const o = this.ctx.createOscillator(), og = this.ctx.createGain();
+        o.type = "sine";
+        o.frequency.setValueAtTime(125, t);
+        o.frequency.exponentialRampToValueAtTime(38, t + 0.22);
+        og.gain.setValueAtTime(g0 * 1.6, t);
+        og.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+        o.connect(og); og.connect(out); o.start(t); o.stop(t + 0.3);
+        const nf = this.ctx.createBiquadFilter(), ng = this.ctx.createGain();
+        nf.type = "lowpass";
+        nf.frequency.setValueAtTime(950, t);
+        nf.frequency.exponentialRampToValueAtTime(130, t + 0.18);
+        ng.gain.setValueAtTime(g0, t);
+        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+        noise(0.2).connect(nf); nf.connect(ng); ng.connect(out);
+      } else if (field === "blast") {
+        const bp = this.ctx.createBiquadFilter(), ng = this.ctx.createGain();
+        bp.type = "bandpass"; bp.Q.value = 0.8;
+        bp.frequency.setValueAtTime(2700, t);
+        bp.frequency.exponentialRampToValueAtTime(650, t + 0.13);
+        ng.gain.setValueAtTime(g0 * 0.95, t);
+        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+        noise(0.15).connect(bp); bp.connect(ng); ng.connect(out);
+      } else if (field === "stop") {
+        const o = this.ctx.createOscillator(), og = this.ctx.createGain();
+        o.type = "sine";
+        o.frequency.setValueAtTime(215, t);
+        o.frequency.exponentialRampToValueAtTime(68, t + 0.13);
+        og.gain.setValueAtTime(g0 * 1.25, t);
+        og.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+        o.connect(og); og.connect(out); o.start(t); o.stop(t + 0.2);
+        const nf = this.ctx.createBiquadFilter(), ng = this.ctx.createGain();
+        nf.type = "lowpass"; nf.frequency.value = 330;
+        ng.gain.setValueAtTime(g0 * 0.55, t);
+        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+        noise(0.1).connect(nf); nf.connect(ng); ng.connect(out);
+      } else if (field === "slide") {
+        for (let i = 0; i < 3; i++) {
+          const o = this.ctx.createOscillator(), og = this.ctx.createGain();
+          const tt = t + i * 0.028;
+          o.type = "triangle";
+          o.frequency.setValueAtTime(2300 + Math.random() * 1700 + impact, tt);
+          o.frequency.exponentialRampToValueAtTime(1150, tt + 0.05);
+          og.gain.setValueAtTime(g0 * 0.5, tt);
+          og.gain.exponentialRampToValueAtTime(0.001, tt + 0.06);
+          o.connect(og); og.connect(out); o.start(tt); o.stop(tt + 0.08);
+        }
+        const hp = this.ctx.createBiquadFilter(), ng = this.ctx.createGain();
+        hp.type = "highpass"; hp.frequency.value = 4200;
+        ng.gain.setValueAtTime(g0 * 0.4, t);
+        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+        noise(0.12).connect(hp); hp.connect(ng); ng.connect(out);
+      }
+    } catch (e) { /* 音が出なくても対戦は続行 */ }
   },
   // 削り合い音（合成）: 接触中だけ流れる擦過ノイズ。強さで音量と帯域が変わる
   setGrind(on, lv) {
@@ -11283,59 +11612,71 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
         if (Math.random() < 0.5)
           fxSpawn({ sys: "star", kind: "glint", x: w.x + (Math.random() - 0.5) * 22, y: 2, z: w.z + (Math.random() - 0.5) * 16,
             vx: 0, vy: 0, vz: 0, life: 0.7, size: 6.5, color: 0xd8f4ff, seed: Math.random() * 9 });
-        // v19: 氷を削るエフェクト（削り氷の白い粒が進行方向の後ろへ飛ぶ）
-        var shN = spd > 260 ? 3 : 2;
+        // v19: 氷を削るエフェクト（削り氷の白い粒が進行方向の後ろへ飛ぶ）／v22: 粒を大きく
+        var shN = spd > 260 ? 4 : 3;
         for (var sj = 0; sj < shN; sj++) {
           var sang = Math.atan2(-(t.vy || 0), -(t.vx || 0)) + (Math.random() - 0.5) * 1.1, ssp = 22 + Math.random() * 55;
           fxSpawn({ sys: "add", kind: "hitspark", x: w.x + (Math.random() - 0.5) * 16, y: 2.5, z: w.z + (Math.random() - 0.5) * 12,
             vx: Math.cos(sang) * ssp, vy: 24 + Math.random() * 40, vz: Math.sin(sang) * ssp,
-            life: 0.42 + Math.random() * 0.2, size: 3.0, color: sj % 2 ? 0xffffff : 0xd9f2ff, grav: -260, seed: Math.random() * 9 });
+            life: 0.5 + Math.random() * 0.2, size: 8.5, color: sj % 2 ? 0xffffff : 0xd9f2ff, grav: -260, seed: Math.random() * 9 });
         }
       } else if (fxKind === "stop") {
-        for (var j = 0; j < 2; j++)
+        for (var j = 0; j < 3; j++)
           fxSpawn({ sys: "soft", kind: "mud", x: w.x + (Math.random() - 0.5) * 22, y: 2, z: w.z + (Math.random() - 0.5) * 14,
             vx: (Math.random() - 0.5) * 70, vy: 55 + Math.random() * 55, vz: (Math.random() - 0.5) * 70,
-            life: 0.5, size: 3.4, color: 0x8a6a34, grav: -620, seed: 0 });
+            life: 0.55, size: 8, color: 0x8a6a34, grav: -620, seed: 0 });
       }
     }
   }
   // 衝突点の場所固有エフェクト（index.html の collide から呼ばれる。演出のみ）
+  // v22: 実プレイで見えなかった反省から全面強化。粒のサイズは約3倍（3〜4→10〜13）、
+  //      寿命も延長し、衝突点には大きな閃光スプライト（flash）を必ず1枚出す。
+  //      リングも大きく速くした
+  function fxFlash(w, color, size) {
+    fxSpawn({ sys: "add", kind: "flash", x: w.x, y: 6, z: w.z, vx: 0, vy: 0, vz: 0,
+      life: 0.3, size: size || 62, color: color, alpha: 0.85, seed: 0 });
+  }
   function fxHit(sx, sy, impact) {
     if (!fxReady) return;
     var w = fxW(sx, sy);
     var n = Math.round(Math.min(12, 4 + impact / 30)), i, a, s;
     if (fxKind === "burst") {
-      // v17: ぶつかるたびに小爆発（速く広がる二重の輪＋燃えさし＋煙）
-      for (i = 0; i < n; i++) { a = Math.random() * Math.PI * 2; s = 30 + Math.random() * 90;
-        fxSpawn({ sys: "add", kind: "hitspark", x: w.x, y: 4, z: w.z, vx: Math.cos(a) * s, vy: 30 + Math.random() * 60, vz: Math.sin(a) * s, life: 0.5, size: 3.4, color: 0xff7a3c, grav: -300, seed: Math.random() * 9 }); }
-      for (i = 0; i < 4; i++) { a = Math.random() * Math.PI * 2; s = 20 + Math.random() * 55;
-        fxSpawn({ sys: "add", kind: "ember", x: w.x, y: 4, z: w.z, vx: Math.cos(a) * s, vy: 34 + Math.random() * 46, vz: Math.sin(a) * s, life: 0.8, size: 4.4, color: 0xffa03c, grav: -190, seed: Math.random() * 9 }); }
+      // v17: ぶつかるたびに小爆発（速く広がる二重の輪＋燃えさし＋煙）／v22: 大きく・長く・閃光つき
+      fxFlash(w, 0xffa642, 74);
+      for (i = 0; i < n + 2; i++) { a = Math.random() * Math.PI * 2; s = 34 + Math.random() * 100;
+        fxSpawn({ sys: "add", kind: "hitspark", x: w.x, y: 4, z: w.z, vx: Math.cos(a) * s, vy: 34 + Math.random() * 66, vz: Math.sin(a) * s, life: 0.7, size: 10.5, color: 0xff7a3c, grav: -300, seed: Math.random() * 9 }); }
+      for (i = 0; i < 5; i++) { a = Math.random() * Math.PI * 2; s = 22 + Math.random() * 60;
+        fxSpawn({ sys: "add", kind: "ember", x: w.x, y: 4, z: w.z, vx: Math.cos(a) * s, vy: 38 + Math.random() * 50, vz: Math.sin(a) * s, life: 0.95, size: 13, color: 0xffa03c, grav: -190, seed: Math.random() * 9 }); }
       for (i = 0; i < 3; i++)
-        fxSpawn({ sys: "soft", kind: "smoke", x: w.x + (Math.random() - 0.5) * 16, y: 5, z: w.z + (Math.random() - 0.5) * 10, vx: (Math.random() - 0.5) * 15, vy: 15 + Math.random() * 12, vz: (Math.random() - 0.5) * 15, life: 1, size: 11, grow: 13, color: 0x8a7a68, alpha: 0.3, seed: Math.random() * 9 });
-      fxRing(w.x, w.z, 0xff8a3c, 9, 430, 0.36, 3);
-      if (impact > 130) fxRing(w.x, w.z, 0xffd76a, 5, 300, 0.3, 2);
+        fxSpawn({ sys: "soft", kind: "smoke", x: w.x + (Math.random() - 0.5) * 20, y: 5, z: w.z + (Math.random() - 0.5) * 12, vx: (Math.random() - 0.5) * 17, vy: 17 + Math.random() * 13, vz: (Math.random() - 0.5) * 17, life: 1.1, size: 22, grow: 18, color: 0x8a7a68, alpha: 0.4, seed: Math.random() * 9 });
+      fxRing(w.x, w.z, 0xff8a3c, 18, 580, 0.45, 3);
+      if (impact > 110) fxRing(w.x, w.z, 0xffd76a, 10, 420, 0.38, 2);
     } else if (fxKind === "slide") {
-      // v19: 吹雪（白い雪の粒が横風に舞い散る＋白い雪煙）＋氷の破片も少し
-      var bn = Math.round(Math.min(20, 9 + impact / 10));
-      for (i = 0; i < bn; i++) { a = Math.random() * Math.PI * 2; s = 34 + Math.random() * 105;
-        fxSpawn({ sys: "add", kind: "spark", x: w.x, y: 4, z: w.z, vx: Math.cos(a) * s + 26, vy: 16 + Math.random() * 34, vz: Math.sin(a) * s, life: 0.75 + Math.random() * 0.45, size: 3.8, color: i % 3 ? 0xffffff : 0xcfeeff, grav: -55, seed: Math.random() * 9 }); }
+      // v19: 吹雪（白い雪の粒が横風に舞い散る＋白い雪煙）＋氷の破片／v22: 大きく・長く・閃光と輪つき
+      fxFlash(w, 0xbfe8ff, 66);
+      var bn = Math.round(Math.min(28, 13 + impact / 9));
+      for (i = 0; i < bn; i++) { a = Math.random() * Math.PI * 2; s = 38 + Math.random() * 118;
+        fxSpawn({ sys: "add", kind: "spark", x: w.x, y: 4, z: w.z, vx: Math.cos(a) * s + 26, vy: 18 + Math.random() * 38, vz: Math.sin(a) * s, life: 0.9 + Math.random() * 0.5, size: 11, color: i % 3 ? 0xffffff : 0xcfeeff, grav: -55, seed: Math.random() * 9 }); }
       for (i = 0; i < 3; i++)
-        fxSpawn({ sys: "soft", kind: "smoke", x: w.x + (Math.random() - 0.5) * 18, y: 4, z: w.z + (Math.random() - 0.5) * 12, vx: 14 + (Math.random() - 0.5) * 14, vy: 9 + Math.random() * 10, vz: (Math.random() - 0.5) * 14, life: 0.8, size: 10, grow: 12, color: 0xf4faff, alpha: 0.34, seed: Math.random() * 9 });
-      for (i = 0; i < Math.max(3, Math.round(n / 2)); i++) { a = Math.random() * Math.PI * 2; s = 26 + Math.random() * 70;
-        fxSpawn({ sys: "add", kind: "hitspark", x: w.x, y: 4, z: w.z, vx: Math.cos(a) * s, vy: 26 + Math.random() * 50, vz: Math.sin(a) * s, life: 0.5, size: 3.2, color: 0xbfe9ff, grav: -300, seed: Math.random() * 9 }); }
-      for (i = 0; i < 3; i++)
-        fxSpawn({ sys: "star", kind: "glint", x: w.x + (Math.random() - 0.5) * 40, y: 3, z: w.z + (Math.random() - 0.5) * 26, vx: 0, vy: 0, vz: 0, life: 0.8, size: 7, color: 0xd8f4ff, seed: Math.random() * 9 });
+        fxSpawn({ sys: "soft", kind: "smoke", x: w.x + (Math.random() - 0.5) * 22, y: 4, z: w.z + (Math.random() - 0.5) * 14, vx: 14 + (Math.random() - 0.5) * 14, vy: 10 + Math.random() * 11, vz: (Math.random() - 0.5) * 14, life: 0.95, size: 20, grow: 16, color: 0xf4faff, alpha: 0.42, seed: Math.random() * 9 });
+      for (i = 0; i < Math.max(4, Math.round(n / 2)); i++) { a = Math.random() * Math.PI * 2; s = 28 + Math.random() * 76;
+        fxSpawn({ sys: "add", kind: "hitspark", x: w.x, y: 4, z: w.z, vx: Math.cos(a) * s, vy: 28 + Math.random() * 54, vz: Math.sin(a) * s, life: 0.65, size: 10, color: 0xbfe9ff, grav: -300, seed: Math.random() * 9 }); }
+      for (i = 0; i < 4; i++)
+        fxSpawn({ sys: "star", kind: "glint", x: w.x + (Math.random() - 0.5) * 48, y: 3, z: w.z + (Math.random() - 0.5) * 30, vx: 0, vy: 0, vz: 0, life: 1, size: 16, color: 0xd8f4ff, seed: Math.random() * 9 });
+      fxRing(w.x, w.z, 0xbfe9ff, 12, 420, 0.34, 2);
     } else if (fxKind === "stop") {
-      for (i = 0; i < n + 3; i++) { a = Math.random() * Math.PI * 2; s = 24 + Math.random() * 76;
-        fxSpawn({ sys: "soft", kind: "mud", x: w.x, y: 3, z: w.z, vx: Math.cos(a) * s, vy: 60 + Math.random() * 90, vz: Math.sin(a) * s, life: 0.55, size: 3.5, color: 0x8a6a34, grav: -620, seed: 0 }); }
+      for (i = 0; i < n + 5; i++) { a = Math.random() * Math.PI * 2; s = 26 + Math.random() * 84;
+        fxSpawn({ sys: "soft", kind: "mud", x: w.x, y: 3, z: w.z, vx: Math.cos(a) * s, vy: 66 + Math.random() * 98, vz: Math.sin(a) * s, life: 0.7, size: 9.5, color: 0x8a6a34, grav: -620, seed: 0 }); }
+      fxRing(w.x, w.z, 0x9a7c40, 12, 300, 0.36, 2);
     } else if (fxKind === "blast") {
-      // v17: ぶつかるたびに放電（瞬く青白い火花が速く飛び散る＋淡い放電リング）
-      for (i = 0; i < n + 2; i++) { a = Math.random() * Math.PI * 2; s = 55 + Math.random() * 130;
-        fxSpawn({ sys: "add", kind: "spark", x: w.x, y: 4, z: w.z, vx: Math.cos(a) * s, vy: 22 + Math.random() * 52, vz: Math.sin(a) * s, life: 0.32, size: 3.6, color: i % 3 === 0 ? 0xffffff : 0x9fd8ff, grav: -340, seed: Math.random() * 9 }); }
-      fxRing(w.x, w.z, 0x9fd8ff, 7, 340, 0.26, 2);
+      // v17: ぶつかるたびに放電（瞬く青白い火花が速く飛び散る＋淡い放電リング）／v22: 大きく・長く・閃光つき
+      fxFlash(w, 0xc4d6ff, 70);
+      for (i = 0; i < n + 4; i++) { a = Math.random() * Math.PI * 2; s = 60 + Math.random() * 145;
+        fxSpawn({ sys: "add", kind: "spark", x: w.x, y: 4, z: w.z, vx: Math.cos(a) * s, vy: 24 + Math.random() * 58, vz: Math.sin(a) * s, life: 0.5, size: 11, color: i % 3 === 0 ? 0xffffff : 0x9fd8ff, grav: -340, seed: Math.random() * 9 }); }
+      fxRing(w.x, w.z, 0x9fd8ff, 13, 480, 0.34, 2);
     } else {
       for (i = 0; i < Math.max(3, Math.round(n / 2)); i++) { a = Math.random() * Math.PI * 2; s = 30 + Math.random() * 80;
-        fxSpawn({ sys: "add", kind: "hitspark", x: w.x, y: 4, z: w.z, vx: Math.cos(a) * s, vy: 28 + Math.random() * 52, vz: Math.sin(a) * s, life: 0.5, size: 3.3, color: 0xfff3c4, grav: -300, seed: Math.random() * 9 }); }
+        fxSpawn({ sys: "add", kind: "hitspark", x: w.x, y: 4, z: w.z, vx: Math.cos(a) * s, vy: 28 + Math.random() * 52, vz: Math.sin(a) * s, life: 0.5, size: 6.5, color: 0xfff3c4, grav: -300, seed: Math.random() * 9 }); }
     }
   }
   // 発射の「溜め」: 発射位置のコマへ光の粒が集まってくる（launch 中だけ）
@@ -11780,7 +12121,7 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
     var qs = new URLSearchParams(location.search);
     if (qs.has("shot3d")) initShot(qs.get("shot3d"));
     window.PG3D = {
-      ok: true, version: "v21-fx3d",
+      ok: true, version: "v22-fx3d",
       // v11: フィールド（スタジアム）の見た目テーマを切り替える。
       // theme = { floor, wall, rail, gold, led, ledText, cone, fog }（色は16進数）
       // v15: theme.kind（standard/burst/blast/stop/slide）があれば 3D エフェクトの種別も切り替える
