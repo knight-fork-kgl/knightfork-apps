@@ -4405,6 +4405,205 @@ window.__pgV22 = {
   fieldConceptAffinity: FIELD_CONCEPT_AFFINITY_V22
 };
 
+// ============================================================
+//  v23: 相性の組み替え — 「形の相性」と「組み合わせ属性の相性」を一級の軸にする
+//  対戦の当たる・当たらないは、次の層を重ねて決める（すべて言葉で説明でき、
+//  画面に倍率の数字は出さない）:
+//   1. 形の相性: コマの形そのもの（形クラス）が、相手の形と噛み合うか
+//   2. 形×属性の相性: 形クラスが相手の土台属性と噛み合うか（小さな効き目）
+//   3. 組み合わせ属性の相性: 重ねた言葉すべての属性の組が、相手の属性の組と
+//      噛み合うか（ポケモンの複合タイプと同じ掛け合わせ方。単一属性の
+//      相性表 TYPE_CHART が土台）
+//   4. 素材の相性: 攻撃側の素材が防御側の素材と噛み合うか
+//   5. 自分の言葉の相性: 既存の概念シナジー（自分の組み合わせのご褒美）
+//  層がプラスにそろうほど上乗せが大きくなり（2層から）、全部プラスだと
+//  「相性全開」でかなり強くなる。ただし倍率には上限を付け、一方的すぎて
+//  試合にならない差にはしない
+// ============================================================
+
+// ---- 形クラス: 形そのものの「型」を、輪郭の性質・部品・重さ・系統から決める ----
+const SHAPE_CLASSES_V23 = {
+  zan:  { name: "斬形", desc: "刃のように尖った形" },
+  toge: { name: "刺形", desc: "トゲや角が突き出た形" },
+  kan:  { name: "環形", desc: "外周に重さが集まった輪の形" },
+  maru: { name: "丸形", desc: "滑らかで丸い形" },
+  juu:  { name: "重形", desc: "重くどっしりした形" },
+  kei:  { name: "軽形", desc: "軽く小回りの利く形" },
+  hen:  { name: "偏形", desc: "重心が偏った形" },
+  hei:  { name: "平形", desc: "目立った偏りのない形" }
+};
+function shapeClassOf(s) {
+  if (!s) return "hei";
+  const g = s.g || {};
+  const parts = ((s.shape && s.shape.parts) || []).concat((s.shape && s.shape.centerParts) || []);
+  const cnt = t => parts.filter(p => p.type === t).reduce((a, p) => a + (p.count || 1), 0);
+  const bladeN = cnt("blade"), spikeN = cnt("spike") + cnt("horn") + cnt("claw"), ringN = cnt("ring");
+  if ((g.centroidOff || 0) >= 0.45) return "hen";
+  if ((g.sharp || 0) >= 0.55 || bladeN >= 2) return "zan";
+  if (spikeN >= 3) return "toge";
+  if ((g.rim || 0) >= 0.60 || ringN >= 2) return "kan";
+  if ((s.weight || 50) >= 74) return "juu";
+  if ((s.weight || 50) <= 40) return "kei";
+  if ((g.sharp || 0) <= 0.30) return "maru";
+  const fam = s.shape && s.shape.family;
+  if (fam === "blade") return "zan";
+  if (fam === "round") return "maru";
+  return "hei";
+}
+// 形×形の相性（攻撃側の形クラス → 防御側の形クラス）。核は「斬→環→丸→斬」の三すくみ:
+// 斬は環を削り、環は丸を押し切り、丸は斬を受け流す
+const SHAPE_MATCH_V23 = {
+  zan:  { kan: [1.16, "刃が外周の輪を削り続ける"], maru: [0.90, "刃が滑らかな丸に受け流される"], kei: [1.10, "刃が軽い相手を切り裂く"] },
+  kan:  { maru: [1.14, "回り続ける輪が、丸の受けを押し切る"], zan: [0.90, "輪の当たりが刃に裂かれる"] },
+  maru: { zan: [1.14, "滑らかな丸が刃を受け流す"], kan: [0.92, "丸の受けが輪の回転に押される"], toge: [0.94, "丸の滑らかさではトゲが掛かりにくい"] },
+  toge: { maru: [1.14, "トゲが滑らかな丸に引っかかる"], kei: [1.08, "トゲが軽い相手に絡む"] },
+  juu:  { kei: [1.18, "重さが軽い相手を押し潰す"], hen: [0.92, "重い構えが偏心の揺れに崩される"] },
+  kei:  { juu: [0.88, "軽さが重さに押し負ける"], hen: [1.12, "小回りが偏心の隙を突く"] },
+  hen:  { juu: [1.12, "偏心の揺れが重い相手を崩す"], kei: [0.94, "偏心の当たりが軽い相手に届きにくい"] }
+};
+// 形×属性の相性（攻撃側の形クラス → 防御側の土台属性）。形の層に重なる小さな効き目
+const SHAPE_TYPE_MATCH_V23 = {
+  zan:  { dragon: [1.10, "刃は竜のうろこを裂く"], forest: [1.08, "刃は植物を断つ"] },
+  toge: { forest: [1.08, "トゲが植物に絡む"] },
+  kan:  { wind: [1.10, "外周の輪は風に流されない"] },
+  juu:  { wind: [1.08, "重い形は風に流されない"] },
+  maru: { thunder: [0.92, "丸は電気を逃がす場所がなく、帯びやすい"] },
+  hen:  { rock: [1.08, "偏心の揺れが岩の構えを崩す"] },
+  kei:  { earth: [0.92, "軽い形は大地の重さに押される"] }
+};
+// 素材×素材の相性（攻撃側の素材 → 防御側の素材）
+const MAT_MATCH_V23 = {
+  fire:  { wood: [1.12, "炎は木を燃やす"], ice: [1.12, "炎は氷を溶かす"] },
+  lava:  { metal: [1.10, "溶岩は金属を溶かす"], wood: [1.12, "溶岩は木を焼く"] },
+  metal: { wood: [1.10, "金属は木を断つ"], ice: [1.08, "金属は氷を砕く"] },
+  ice:   { fire: [0.90, "氷は炎に溶かされる"], lava: [0.90, "氷は溶岩に溶ける"] },
+  wood:  { fire: [0.90, "木は炎に燃える"] },
+  rubber:{ fire: [0.92, "ゴムは炎で溶ける"] },
+  gem:   { metal: [0.92, "宝石は金属の重さに押される"] }
+};
+
+// ---- 組み合わせ属性: 重ねた言葉すべての属性の組が、相手の属性の組と噛み合う ----
+function typeSetOf(s) {
+  if (!s) return ["normal"];
+  const words = s.comboWords && s.comboWords.length ? s.comboWords : [s.prompt];
+  const out = [];
+  for (const w of words) { const t = typeOfWord(w || ""); if (!out.includes(t)) out.push(t); }
+  return out.length ? out : ["normal"];
+}
+function comboTypeMulV23(attTypes, defTypes) {
+  // ポケモンの複合タイプと同じ考え方: 攻撃側は自分の属性の中で一番効くものを選び、
+  // 防御側の属性すべてに対して掛け合わせて効かせる。単一同士では従来の相性表と一致する
+  let best = -1, bestA = attTypes[0];
+  for (const a of attTypes) {
+    let m = 1;
+    for (const d of defTypes) m *= typeMul(a, d);
+    if (m > best) { best = m; bestA = a; }
+  }
+  // 「効かない」（0倍）はポケモン式の土台どおり残す。それ以外は極端になりすぎない範囲に収める
+  return { mul: best === 0 ? 0 : clamp(best, 0.4, 2.6), attType: bestA };
+}
+
+// ---- 層の集計: 攻撃側 sAtk が防御側 sDef に当たるときの相性の全体像 ----
+function matchupLayersV23(sAtk, sDef) {
+  const clsA = shapeClassOf(sAtk), clsD = shapeClassOf(sDef);
+  // 形×形
+  let shapeMul = 1, shapeNote = null;
+  const sm = (SHAPE_MATCH_V23[clsA] || {})[clsD];
+  if (sm) { shapeMul = sm[0]; shapeNote = sm[1]; }
+  // 形×属性（相手の土台属性に対して）
+  const attTypes = typeSetOf(sAtk), defTypes = typeSetOf(sDef);
+  let stMul = 1, stNote = null;
+  const stm = (SHAPE_TYPE_MATCH_V23[clsA] || {})[defTypes[0]];
+  if (stm) { stMul = stm[0]; stNote = stm[1]; }
+  const shapeTot = shapeMul * stMul;
+  // 組み合わせ属性
+  const ct = comboTypeMulV23(attTypes, defTypes);
+  const typeMulC = ct.mul;
+  let typeNote = null;
+  if (attTypes.length > 1 || defTypes.length > 1) {
+    const an = (TYPE_INFO[ct.attType] || {}).name || ct.attType;
+    if (typeMulC >= 1.25) typeNote = "重ねた『" + an + "』の属性が、相手の属性の組に強く出る";
+    else if (typeMulC <= 0.8) typeNote = "属性の組の相性が悪く、効きにくい";
+  }
+  // 素材
+  const matA = (sAtk.shape && sAtk.shape.material && sAtk.shape.material.key) || "normal";
+  const matD = (sDef.shape && sDef.shape.material && sDef.shape.material.key) || "normal";
+  let matMul = 1, matNote = null;
+  const mm = (MAT_MATCH_V23[matA] || {})[matD];
+  if (mm) { matMul = mm[0]; matNote = mm[1]; }
+  // 自分の言葉の相性（既存の概念シナジー）
+  const selfPlus = !!(sAtk.synergies && sAtk.synergies.length);
+  const layers = {
+    shape: shapeTot >= 1.05 ? 1 : (shapeTot <= 0.95 ? -1 : 0),
+    type: typeMulC >= 1.25 ? 1 : (typeMulC <= 0.8 ? -1 : 0),
+    material: matMul >= 1.05 ? 1 : (matMul <= 0.95 ? -1 : 0),
+    synergy: selfPlus ? 1 : 0
+  };
+  const plus = Object.values(layers).filter(v => v > 0).length;
+  const minus = Object.values(layers).filter(v => v < 0).length;
+  const allPlus = plus === 4 && minus === 0;
+  // そろった層が多いほど上乗せは大きくなる（2層=小、3層=中、4層=大）。
+  // ただし総倍率には上限を付け、一方的な試合にしない
+  const bonusMul = plus >= 2 ? 1 + 0.05 * plus * (plus - 1) : 1;
+  const total = typeMulC === 0 ? 0 : clamp(shapeTot * typeMulC * matMul * bonusMul, 0.3, 3.6);
+  const notes = [];
+  if (shapeNote) notes.push("形の相性: " + SHAPE_CLASSES_V23[clsA].name + "×" + SHAPE_CLASSES_V23[clsD].name + " — " + shapeNote);
+  if (stNote) notes.push("形と属性: " + stNote);
+  if (typeNote) notes.push("属性の組み合わせ: " + typeNote);
+  if (matNote) notes.push("素材の相性: " + matNote);
+  if (selfPlus) notes.push("言葉の相性『" + sAtk.synergies[0].name + "』が味方している");
+  if (allPlus) notes.push("相性が全部プラスにそろった！ かなり強くなる");
+  return { clsA, clsD, shapeMul: shapeTot, shapeBase: shapeMul, shapeTypeMul: stMul,
+           typeMul: typeMulC, attTypeUsed: ct.attType, attTypes, defTypes,
+           matMul, matA, matD, selfPlus, layers, plus, minus, allPlus, bonusMul, total, notes };
+}
+// v23 検証用フラグ: matchup=false で v23 の相性倍率を切り、従来の単一属性だけに戻す（A/B計測用）
+function v23MatchupOn() { return !(window.__pgV23flags && window.__pgV23flags.matchup === false); }
+// 対戦中の2コマについて、両方向の相性を計算してコマに持たせる（層が壊れたら計算し直す）
+function ensureMatchupV23(a, b) {
+  if (!a || !b || a.matchPairV23 === b) return;
+  a.matchPairV23 = b; b.matchPairV23 = a;
+  a.matchAtk = matchupLayersV23(a.s, b.s);
+  b.matchAtk = matchupLayersV23(b.s, a.s);
+  a.matchMul = a.matchAtk.total; b.matchMul = b.matchAtk.total;
+  a.matchTypeC = a.matchAtk.typeMul; b.matchTypeC = b.matchAtk.typeMul;
+  // 相性全開（全部プラス）のご褒美はダメージだけではない: 回転の上限も少し伸び、
+  // 粘りの勝負でも差が出る（一度だけ付ける。層が壊れて組み直されても付け直さない）
+  for (const t of [a, b]) {
+    if (t.matchAtk && t.matchAtk.allPlus && v23MatchupOn() && !t.allPlusBoosted) {
+      t.allPlusBoosted = true;
+      const ratio = t.spinMax > 0 ? t.spin / t.spinMax : 1;
+      t.spinMax = t.spinMax * 1.06;
+      t.spin = t.spinMax * ratio;
+    }
+  }
+}
+// 層が壊れて性能が計算し直されたら、相性も組み直す
+const __restatTopBaseV23 = restatTop;
+restatTop = function(top) {
+  __restatTopBaseV23(top);
+  for (const t of battle.tops) t.matchPairV23 = null;
+};
+
+// ---- v23 検証用フック ----
+window.__pgV23 = {
+  version: "v23",
+  shapeClassOf: words => shapeClassOf(computeComboStats(words, { size: 100, elong: 0, part: 100 })),
+  typeSetOf: words => typeSetOf(computeComboStats(words, { size: 100, elong: 0, part: 100 })),
+  comboTypeMul: comboTypeMulV23,
+  matchup: (wA, wB) => {
+    const adj = { size: 100, elong: 0, part: 100 };
+    const sA = computeComboStats(wA, adj), sB = computeComboStats(wB, adj);
+    return { ab: matchupLayersV23(sA, sB), ba: matchupLayersV23(sB, sA) };
+  },
+  counts: () => ({
+    shapeClasses: Object.keys(SHAPE_CLASSES_V23).length,
+    shapeMatch: Object.values(SHAPE_MATCH_V23).reduce((n, r) => n + Object.keys(r).length, 0),
+    shapeTypeMatch: Object.values(SHAPE_TYPE_MATCH_V23).reduce((n, r) => n + Object.keys(r).length, 0),
+    matMatch: Object.values(MAT_MATCH_V23).reduce((n, r) => n + Object.keys(r).length, 0)
+  })
+};
+
 // ランダムな重ね合わせ（日本語3語、重複なし）を丸ごと作る（v10.2で3語に統一）
 function randomComboWords(forceN) {
   const n = forceN || 3;
@@ -4775,6 +4974,7 @@ function startBattle() {
   // v9: 対戦中のコマは stats の複製で戦う（重ねた物が壊れて性能が変わっても、カード側の元データは汚さない）
   battle.tops = [makeTop(Object.assign({}, srcStats[0]), 0), makeTop(Object.assign({}, srcStats[1]), 1)];
   battle.tops.forEach(t => initTopBattleState(t));
+  ensureMatchupV23(battle.tops[0], battle.tops[1]); // v23: VS画面の相性表示のために対戦前にも確定させる
   battle.battleWords = battleWords;
   battle.fieldId = curField;
   // v16: COM側のコマに、難易度ぶんの「反応・狙い」を持たせる（VS COM以外は従来どおり=AI_DEFAULT）
@@ -4827,8 +5027,19 @@ function showVS() {
     document.getElementById("vs-name" + (i + 1)).textContent = "「" + shortName(s.prompt) + "」";
     const mat = (s.shape.material && s.shape.material.mat) || MATERIALS.normal;
     const ty = typeOfStats(s);
-    document.getElementById("vs-meta" + (i + 1)).innerHTML = "素材：" + mat.name +
+    let vsHtml = "素材：" + mat.name +
       " <span class='type-chip' style='background:" + TYPE_INFO[ty].color + "'>" + typeImg(ty) + TYPE_INFO[ty].name + "属性</span>";
+    // v23: 形クラスと、相手との相性の見どころを言葉で出す（倍率の数字は出さない）
+    const oppS = (battle.vsStats || curStats)[1 - i];
+    if (oppS) {
+      const mt = matchupLayersV23(s, oppS);
+      const cls = SHAPE_CLASSES_V23[mt.clsA];
+      vsHtml += "<br>形は『" + cls.name + "』（" + cls.desc + "）";
+      for (const n of mt.notes) {
+        vsHtml += "<br>" + (n.indexOf("全部プラス") >= 0 ? "<b style='color:#ffd76a'>" + n + "</b>" : n);
+      }
+    }
+    document.getElementById("vs-meta" + (i + 1)).innerHTML = vsHtml;
   });
   document.getElementById("vs-overlay").style.display = "flex";
 }
@@ -5305,6 +5516,7 @@ window.__pgFxCount = { iceshave: 0, snow: 0, scrape: 0 };
 
 function collide(a, b) {
   if (a.burst || b.burst) return;
+  ensureMatchupV23(a, b); // v23: 初回の激突で両方向の相性（形・組み合わせ属性・素材・全開）を確定させる
   const dx = b.x - a.x, dy = b.y - a.y;
   const dist = Math.hypot(dx, dy), minDist = a.r + b.r;
   if (dist === 0 || dist >= minDist) return;
@@ -5360,7 +5572,7 @@ function collide(a, b) {
     if (defTop.s.type === "流") raw *= 0.82;
     raw *= (def.s.dmgTakenMul || 1); // 防御: 重さ・丸さ・リングで受け流す
     // v11: 属性相性（シナジーとは別レイヤー）。相性で衝撃の効き方が変わる＋フィールドの衝撃倍率
-    raw *= typeMul(atkTop.type11, defTop.type11) * field().dmgMul;
+    raw *= (atkTop.matchMul != null && v23MatchupOn() ? atkTop.matchMul : typeMul(atkTop.type11, defTop.type11)) * field().dmgMul; // v23: 形・組み合わせ属性・素材・全開の層を重ねた相性倍率（未計算なら従来の単一属性）
     if (qual) raw *= qual; // v18 M1: 当たりの質
     if (v18on("grit") && atkTop.grit) raw *= 1.35; // v18 M2: 根性中は死に際の一撃が重い
     const dmg = raw * dmgScale;
@@ -5533,7 +5745,7 @@ function collide(a, b) {
     spawnFieldHitFX(hitX, hitY, impact); // v14: 場所固有の衝突エフェクト（演出のみ）
     if (window.PG3D && PG3D.hitFX) { try { PG3D.hitFX(hitX, hitY, impact); } catch (e) { /* 3Dが無くても対戦は続行 */ } } // v15: 3D側にも場所固有の衝突エフェクト
     if (impact > 130 && battle.t - (battle.lastTypeCallT || -9) > 1.6) {
-      const mA = typeMul(a.type11, b.type11), mB = typeMul(b.type11, a.type11);
+      const mA = a.matchTypeC != null ? a.matchTypeC : typeMul(a.type11, b.type11), mB = b.matchTypeC != null ? b.matchTypeC : typeMul(b.type11, a.type11); // v23: 組み合わせ属性で判定
       if (mA === 0 || mB === 0) {
         const noT = mA === 0 ? b : a;
         battle.lastTypeCallT = battle.t;
@@ -5543,6 +5755,21 @@ function collide(a, b) {
         battle.lastTypeCallT = battle.t;
         battle.texts.push({ x: goodT.x, y: goodT.y - goodT.r - 16, life: 1.0, txt: "相性バツグン！", color: "#ffd76a" });
         if (impact > 230) bigCall("属性バツグン！", TYPE_INFO[goodT.type11].color);
+      }
+    }
+    // v23: 形の相性が強く出た激突と、「相性全開」（全部プラス）の見せ場コール。言葉だけ、数値は出さない
+    if (impact > 150 && battle.t - (battle.lastShapeCallT || -9) > 2.2) {
+      const shT = (a.matchAtk && a.matchAtk.shapeMul >= 1.14) ? a : ((b.matchAtk && b.matchAtk.shapeMul >= 1.14) ? b : null);
+      if (shT) {
+        battle.lastShapeCallT = battle.t;
+        battle.texts.push({ x: shT.x, y: shT.y - shT.r - 16, life: 1.0, txt: "形の相性！", color: "#a8ffc9" });
+      }
+    }
+    for (const t of [a, b]) {
+      if (t.matchAtk && t.matchAtk.allPlus && !t.allPlusCalled) {
+        t.allPlusCalled = true;
+        bigCall("相性全開！", "#ffd76a");
+        logSynergy(t, "allplus", "相性全開");
       }
     }
   }
@@ -5603,7 +5830,7 @@ function stepTop(t, dt, opp) {
       if (v18on("steal") && t.contactT > 0.2 && opp.spin > 0 && t.spin > 0) {
         const srT = t.spin / t.spinMax, srO = opp.spin / opp.spinMax;
         if (srT < srO - 0.02) {
-          const tm = clamp(typeMul(t.type11, opp.type11), 0.5, 2);
+          const tm = clamp(t.matchTypeC != null && v23MatchupOn() ? t.matchTypeC : typeMul(t.type11, opp.type11), 0.5, 2); // v23: スティールも組み合わせ属性で見る
           const eq = (srO - srT) / (1 / t.spinMax + 1 / opp.spinMax); // 回転率が均等になる移転量
           const gain = Math.min(dt * 4.0 * (srO - srT) * tm * 60 * (opp.grit && v18on("grit") ? 0.5 : 1), eq * Math.min(1, dt * 3), opp.spin * 0.4); // 根性中は奪われにくい
           if (gain > 0) {
@@ -12121,7 +12348,7 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
     var qs = new URLSearchParams(location.search);
     if (qs.has("shot3d")) initShot(qs.get("shot3d"));
     window.PG3D = {
-      ok: true, version: "v22-fx3d",
+      ok: true, version: "v23-fx3d",
       // v11: フィールド（スタジアム）の見た目テーマを切り替える。
       // theme = { floor, wall, rail, gold, led, ledText, cone, fog }（色は16進数）
       // v15: theme.kind（standard/burst/blast/stop/slide）があれば 3D エフェクトの種別も切り替える
