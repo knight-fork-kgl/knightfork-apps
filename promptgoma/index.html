@@ -45,6 +45,26 @@
   .card.p2 .name-input { border-color: #2e86de; }
   .name-input:focus { border-color: #ffb340; }
   .name-input::placeholder { font-size: 11px; font-weight: normal; color: #7787b5; }
+  /* v31: 使いやすさ改善（準備画面のステップ帯・おまかせ対戦ボタン・タップ領域の底上げ・押下フィードバック） */
+  #howto-strip {
+    display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap;
+    margin: 10px 0 8px; font-size: 12.5px; font-weight: bold; color: #cfd8f5;
+  }
+  #howto-strip .hs-step { background: #141b33; border: 1px solid #39477a; border-radius: 999px; padding: 6px 11px; }
+  #howto-strip .hs-step b { color: #ffb340; margin-right: 3px; }
+  #howto-strip .hs-arrow { color: #7787b5; }
+  #btn-omakase {
+    display: block; width: 100%; box-sizing: border-box; min-height: 48px; margin: 0 0 10px; padding: 11px 8px;
+    font-size: 15.5px; font-weight: 900; font-family: inherit; border-radius: 12px; cursor: pointer;
+    background: #1d3a2a; color: #b8ffd2; border: 2px solid #2f9e5f;
+  }
+  #btn-omakase:active { transform: scale(.98); }
+  .bar-side { min-height: 52px; }
+  .bar-side:active, .view-back:active, .mode-btn:active, .field-chip:active, .chip-row button:active { transform: scale(.96); }
+  .view-back { min-height: 44px; display: inline-flex; align-items: center; }
+  .help-link { min-height: 40px; }
+  .mp-btn { min-height: 44px; }
+  #btn-title2 { min-height: 44px; }
   /* 重ね合わせの言葉行（v8） */
   .words { display: flex; flex-direction: column; gap: 2px; }
   .word-row { display: flex; gap: 4px; align-items: stretch; }
@@ -793,6 +813,13 @@
     <div class="gauge"><div class="label"><span id="gauge-name2">鉄の亀 の回転</span><span id="gauge-val2"></span></div><div class="bar"><div id="gauge2" style="background:#2e86de;width:100%"></div></div></div>
   </div>
 
+
+  <div id="howto-strip" aria-label="あそびかた">
+    <span class="hs-step"><b>1</b>言葉を入れる</span><span class="hs-arrow">→</span>
+    <span class="hs-step"><b>2</b>バトル開始！</span><span class="hs-arrow">→</span>
+    <span class="hs-step"><b>3</b>引っ張って発射</span>
+  </div>
+  <button id="btn-omakase" type="button">🎲 おまかせ対戦（ランダムな言葉ですぐ戦う）</button>
 
   <div class="cards">
     <div class="card p1" id="card1">
@@ -3403,6 +3430,10 @@ const SIDE_DOTS = ["🔴", "🔵"];
 // 表示名: 名前が決められていればそれ、無ければコマ（言葉）の名前
 function sideLabel(idx, promptName) { return dispName(idx) || shortName(promptName); }
 function winnerLabel(idx) { const dn = battle.dispNames && battle.dispNames[idx]; return dn || shortName(battle.tops[idx].name); }
+// v31: 振動フィードバック（対応端末のみ。ミュートに連動し、要所だけ短く鳴らす）
+function buzz(pat) {
+  try { if (navigator.vibrate && !(typeof AU !== "undefined" && AU.muted)) navigator.vibrate(pat); } catch (e) { /* 非対応環境では何もしない */ }
+}
 function getWords(idx) {
   const ws = wordState[idx].map(t => (t || "").trim()).filter(t => t.length > 0);
   return ws.length ? ws : ["なぞ"];
@@ -5148,6 +5179,13 @@ function pickRandom(idx) {
 }
 document.getElementById("rand1").onclick = () => pickRandom(0);
 document.getElementById("rand2").onclick = () => pickRandom(1);
+// v31: おまかせ対戦（言葉をランダムに決めて、そのまま対戦開始。初見でも1タップで遊べる導線）
+document.getElementById("btn-omakase").addEventListener("click", () => {
+  if (busy()) return;
+  pickRandom(0);
+  if (!CPU_MODES[curMode] && curMode !== "ghost") pickRandom(1);
+  startBattle();
+});
 
 // ---- 連勝チャレンジ（v10）: 勝つたびに相手が強くなる勝ち抜きモード ----
 // 自分は PLAYER 1 のコマで戦い、相手は毎回ランダムな重ね合わせの CPU。
@@ -6379,6 +6417,7 @@ function collide(a, b) {
     const dashStrike = dashStrike0;
     if (!dashStrike && !defTop.burst && battle.state === "fight" && battle.t >= 3 && atkTop.hits >= 3 && peakRaw >= 10 + (field().burstRawAdd || 0) && defTop.dmgTaken >= burstLine && def.spin > 0 && def.spin <= defTop.spinMax * (field().burstSpinCap || 0.62)) {
       defTop.burst = true;
+      buzz([35, 30, 45]); // v31: バーストの瞬間の振動
       spawnBurst(defTop);
       finishBattle(atkTop.idx, false, "burst");
     }
@@ -6521,6 +6560,7 @@ function collide(a, b) {
   if (maxDmg >= 6.5) battle.hitstop = Math.max(battle.hitstop, maxDmg >= 15 ? 0.10 : maxDmg >= 11 ? 0.075 : 0.055);
   if (maxDmg >= 11) battle.camPunch = Math.max(battle.camPunch, 0.05);
   AU.clank(maxDmg, impact);
+  if (maxDmg >= 11 && battle.t - (battle.buzzT || -9) > 0.2) { battle.buzzT = battle.t; buzz(18); } // v31: 大きな一撃だけ短く振動
   if (curField !== "standard") AU.fieldHit(curField, impact); // v22: フィールド別の衝突音を薄く重ねる
   // 床の傷: 強い激突ほど長く残る傷が付く（削り合いは薄く）
   battle.scratches.push({ x: hitX, y: hitY, a: Math.random() * Math.PI,
@@ -6826,8 +6866,16 @@ function finishBattle(winnerIdx, ringOut, mode) {
 function showFinishCall() {
   battle.finishShown = true;
   const el = document.getElementById("finishcall");
-  const txt = battle.finishKind === "burst" ? "バースト！" :
-    battle.finishKind === "ring" ? (battle.blowOff ? "吹き飛び場外！" : "場外！") : "回転止まり！";
+  // v31: 決着コールは毎回同じ文にならないよう、種類ごとに数パターンから選ぶ（表示だけの変化）
+  const FC_TXT = {
+    burst: ["バースト！", "弾け飛んだ！", "大バースト！"],
+    blow: ["吹き飛び場外！", "場外へ吹っ飛んだ！", "吹き飛ばして場外！"],
+    ring: ["場外！", "場外に弾き出した！", "押し出して場外！"],
+    spin: ["回転止まり！", "最後まで回り切った！", "回転勝負、決着！"]
+  };
+  const fcKey = battle.finishKind === "burst" ? "burst" : battle.finishKind === "ring" ? (battle.blowOff ? "blow" : "ring") : "spin";
+  const fcArr = FC_TXT[fcKey];
+  const txt = fcArr[Math.floor(Math.random() * fcArr.length)];
   el.className = battle.finishKind;
   // v30: 決着コールの下に、勝者を色（赤/青）と名前で明示する
   el.innerHTML = "<span>" + txt + "</span>" +
@@ -6835,6 +6883,7 @@ function showFinishCall() {
     SIDE_DOTS[battle.winner] + " " + pgEsc(winnerLabel(battle.winner)) + " の勝ち</div>";
   el.style.display = "flex";
   battle.shake = Math.max(battle.shake, 8);
+  buzz(battle.finishKind === "burst" ? [45, 30, 60] : battle.winner === 0 ? [55] : [30, 45, 30]); // v31: 決着の振動
   AU.playSE("impact");
   AU.playSE("flash", { gain: 0.5 });
   setTimeout(() => AU.playSE("fanfare"), 400);
@@ -7799,7 +7848,7 @@ function loop(ts) {
       if (L.countdown) {
         const seg = L.cdDur / 3;
         const label = battle.phaseT < L.cdDur ? String(3 - Math.floor(battle.phaseT / seg)) : "GO!";
-        if (label !== L.cdLabel) { L.cdLabel = label; showCountdown(label); }
+        if (label !== L.cdLabel) { L.cdLabel = label; showCountdown(label); if (label === "GO!") buzz(25); }
         if (!L.goDone && battle.phaseT >= L.cdDur) {
           L.goDone = true;
           if (p1 && !L.launched[0]) {
@@ -13281,7 +13330,7 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
     var qs = new URLSearchParams(location.search);
     if (qs.has("shot3d")) initShot(qs.get("shot3d"));
     window.PG3D = {
-      ok: true, version: "v30-fx3d",
+      ok: true, version: "v31-fx3d",
       // v11: フィールド（スタジアム）の見た目テーマを切り替える。
       // theme = { floor, wall, rail, gold, led, ledText, cone, fog }（色は16進数）
       // v15: theme.kind（standard/burst/blast/stop/slide）があれば 3D エフェクトの種別も切り替える
