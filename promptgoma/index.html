@@ -1853,7 +1853,7 @@ function generateShape(text, adj) {
   const sem = parseSemantic(text);
   const parts = parseParts(text);
   const symHit = findSymbol(text); // 記号の対応表（★♥♪⚡など）
-  const rand = mulberry32(hashSeed(text));
+  const rand = mulberry32(seedForV25(text, ""));
   const explain = [];
   explain.push(...sem.notes);
 
@@ -2179,12 +2179,144 @@ function partEffects(shape, adj) {
   return fx;
 }
 
+
+// ============================================================
+//  v25: 言葉ごとのステータス（意味から決まる強さの傾向）
+//  - 登録済みの言葉: 属性・素材・形の系統・概念から、その言葉らしい
+//    強さの傾向を、形から決まる性能へ静かに上乗せする
+//  - 登録外の言葉・言語・文字: その場でランダムにステータスと形を付ける。
+//    ランダムの幅は登録済みの言葉の傾向と同じ物差し（CAPS）に収め、
+//    セッションの中では同じ言葉＝同じ姿・同じ強さになる
+//  - ステータスの数値は画面に出さない（裏側の仕組み）
+// ============================================================
+const STATUS_CAPS_V25 = { attack: 14, weight: 3, mobility: 3, duration: 14, stability: 12, diameter: 3, dmgTakenMul: 0.06, recoil: 0.15, lad: 0.12 };
+// 属性 → 傾向（炎=攻撃寄り、岩=重くて硬い、風=速い、など意味に合わせる）
+const TYPE_STATUS_V25 = {
+  fire:    { attack: 8, recoil: 0.05 },
+  water:   { duration: 5, mobility: 3 },
+  thunder: { attack: 5, mobility: 4, recoil: 0.04 },
+  forest:  { duration: 7, lad: 0.03 },
+  ice:     { attack: 3, stability: 4, dmgTakenMul: -0.02 },
+  fist:    { attack: 9, mobility: 2 },
+  poison:  { duration: 4, lad: 0.02 },
+  earth:   { weight: 5, stability: 5, mobility: -3, diameter: 3 },
+  wind:    { mobility: 7, weight: -4, duration: -2, diameter: -3 },
+  mind:    { attack: 4, lad: 0.04, stability: -2 },
+  bug:     { mobility: 4, weight: -3, diameter: -3 },
+  rock:    { weight: 7, stability: 7, mobility: -4, dmgTakenMul: -0.03, diameter: 4 },
+  ghost:   { mobility: 4, dmgTakenMul: -0.02, weight: -3 },
+  dragon:  { attack: 10, weight: 3 },
+  dark:    { attack: 6, lad: 0.03 },
+  steel:   { weight: 5, stability: 6, dmgTakenMul: -0.04, mobility: -3 },
+  fairy:   { lad: 0.05, mobility: 3, stability: 2 },
+  cosmic:  { attack: 6, duration: 5 },
+  normal:  {}
+};
+// 素材 → 傾向
+const MAT_STATUS_V25 = {
+  fire:   { attack: 4, duration: -3 },
+  ice:    { stability: 3, dmgTakenMul: -0.015 },
+  gem:    { attack: 3, stability: 2 },
+  metal:  { weight: 3, stability: 4, dmgTakenMul: -0.025, mobility: -2 },
+  wood:   { duration: 4, weight: 2 },
+  lava:   { attack: 6, weight: 4, duration: -4 },
+  rubber: { mobility: 4, dmgTakenMul: -0.01, recoil: -0.04 },
+  normal: {}
+};
+// 辞書の形の系統（先頭文字）→ 傾向
+const FORM_STATUS_V25 = {
+  b: { mobility: 3, duration: 2 },
+  p: { duration: 5, stability: 2 },
+  f: { lad: 0.03, stability: 2 },
+  t: { attack: 4, stability: 2 },
+  h: { mobility: 2, attack: 2 },
+  v: { mobility: 4, weight: 2 },
+  u: { weight: 4, stability: 5, mobility: -3 },
+  l: { attack: 7, recoil: 0.04 },
+  s: { lad: 0.04, attack: 3 },
+  r: { stability: 6, lad: 0.04, duration: 3 },
+  a: { attack: 3, lad: 0.02 }
+};
+// 登録済みかどうか: 辞書にある／記号表に載っている／キーワードで姿が決まる言葉は登録済み。
+// それ以外（造語・辞書にない外国語・知らない文字の並び）は登録外としてランダムに扱う
+const UNREG_SEED_V25 = new Map();
+function isRegisteredWordV25(text) {
+  const w = (text || "").trim();
+  if (!w) return false;
+  if (typeof window !== "undefined" && window.PG_DICT && window.PG_DICT[w]) return true;
+  if (findSymbol(w)) return true;
+  const f = extractFeatures(w);
+  if (f && f.matched && f.matched.length) return true;
+  // 概念や素材として意味が拾える言葉も、ゲームが意味を理解しているので登録済み扱い
+  if (conceptsOf(w).length) return true;
+  if (detectMaterial(w).hit) return true;
+  return false;
+}
+// 形作りの種: 登録済みは従来どおり言葉から決定的に。登録外はセッション内ランダム
+// （セッションの中では同じ言葉＝同じ種になるようキャッシュする）
+function seedForV25(text, suffix) {
+  suffix = suffix || "";
+  if (isRegisteredWordV25(text)) return hashSeed(text + suffix);
+  const key = text + "|" + suffix;
+  if (!UNREG_SEED_V25.has(key)) UNREG_SEED_V25.set(key, (Math.random() * 4294967296) >>> 0);
+  return UNREG_SEED_V25.get(key);
+}
+// 登録外の言葉のランダムな傾向（登録済みの傾向と同じ物差しの範囲で一様に引く）
+function randomProfileV25(word) {
+  const rand = mulberry32(seedForV25(word, "#status"));
+  const prof = {};
+  for (const k of Object.keys(STATUS_CAPS_V25)) prof[k] = (rand() * 2 - 1) * STATUS_CAPS_V25[k];
+  return prof;
+}
+// 1つの言葉の意味から決まるステータス傾向
+function wordStatusProfileV25(word) {
+  const w = (word || "").trim();
+  if (!isRegisteredWordV25(w)) return randomProfileV25(w);
+  const prof = {};
+  const add = (tbl) => { if (!tbl) return; for (const k of Object.keys(tbl)) prof[k] = (prof[k] || 0) + tbl[k]; };
+  add(TYPE_STATUS_V25[typeOfWord(w)]);
+  add(MAT_STATUS_V25[detectMaterial(w).key]);
+  const info = (typeof window !== "undefined" && window.PG_DICT) ? window.PG_DICT[w] : null;
+  if (info) add(FORM_STATUS_V25[info.charAt(0)]);
+  const cs = conceptsOf(w);
+  if (cs.includes("speed")) prof.mobility = (prof.mobility || 0) + 4;
+  if (cs.includes("guard")) { prof.stability = (prof.stability || 0) + 3; prof.lad = (prof.lad || 0) + 0.02; }
+  if (cs.includes("blade")) prof.attack = (prof.attack || 0) + 3;
+  if (cs.includes("bomb")) { prof.attack = (prof.attack || 0) + 3; prof.recoil = (prof.recoil || 0) + 0.03; }
+  return prof;
+}
+// 言葉の並び（土台=重み1、重ね=重み0.5）の傾向を性能へ上乗せする
+function applyWordStatusV25(s, words) {
+  const tot = {};
+  (words || []).forEach((w, i) => {
+    const wgt = i === 0 ? 1 : 0.5;
+    const prof = wordStatusProfileV25(w);
+    for (const k of Object.keys(prof)) tot[k] = (tot[k] || 0) + prof[k] * wgt;
+  });
+  const cap = (k) => { const c = STATUS_CAPS_V25[k]; const v = tot[k] || 0; return c ? clamp(v, -c, c) : v; };
+  if (tot.attack) s.attack = clamp(s.attack + cap("attack"), 18, 97);
+  if (tot.weight) s.weight = clamp(s.weight + cap("weight"), 25, 98);
+  if (tot.mobility) s.mobility = clamp(s.mobility + cap("mobility"), 5, 98);
+  if (tot.duration) s.duration = clamp(s.duration + cap("duration"), 5, 98);
+  if (tot.stability) s.stability = clamp(s.stability + cap("stability"), 25, 98);
+  if (tot.diameter) s.diameter = clamp(s.diameter + cap("diameter"), 30, 96);
+  if (tot.dmgTakenMul) s.dmgTakenMul = clamp(s.dmgTakenMul + cap("dmgTakenMul"), 0.6, 1.1);
+  if (tot.recoil) s.recoil = clamp(s.recoil + cap("recoil"), 0.08, 1.15);
+  if (tot.lad) s.lad = clamp(s.lad + cap("lad"), 0, 0.97);
+  // 回転の上限と減衰は、ずらした持続・安定から既存の式で付け直す
+  s.spinMax = 82 + s.duration * 0.55 + s.stability * 0.30;
+  s.decay = clamp(5.2 - s.duration * 0.036 - (s.type === "心" ? 0.35 : 0), 1.5, 5.2);
+  s.statusV25 = tot;
+  return s;
+}
+
 // ---- 性能パラメータ算出（トレードオフ構造: 上げれば下がるものがある） ----
 function computeStats(text, adj) {
   adj = adj || { size: 100, elong: 0, part: 100 };
   const prompt = (text || "").trim() || "なぞ";
   const shape = generateShape(prompt, adj);
-  return computeStatsFromShape(shape, prompt, adj);
+  const s = computeStatsFromShape(shape, prompt, adj);
+  return applyWordStatusV25(s, [prompt]);
 }
 // 形（shape）から性能を算出する本体。1語でも重ね合わせでも、形が決まればここを通る
 function computeStatsFromShape(shape, prompt, adj) {
@@ -2252,7 +2384,7 @@ function bakeOverlayParts(shape, os, overlayText, partMul) {
   shape.parts = shape.parts.concat(os.parts);
   shape.centerParts = shape.centerParts.concat(os.centerParts);
   if (!outline.length) return;
-  const rand = mulberry32(hashSeed(overlayText));
+  const rand = mulberry32(seedForV25(overlayText, ""));
   const tries = [1, 0.55, 0.3];
   for (const k of tries) {
     let pts = shape.pts.map(p => [p[0], p[1]]);
@@ -2363,6 +2495,7 @@ function computeComboStats(texts, adj) {
   const s = computeStatsFromShape(shape, words.join("＋"), adj);
   s.comboWords = words;
   applySynergies(s, words);
+  applyWordStatusV25(s, words);
   return s;
 }
 
@@ -4013,8 +4146,8 @@ function detectPatternV21(text, shape) {
   if (has("water") && !has("ice")) return { key: "waves", name: "波" };
   if (has("building") || has("cloth") || has("paper")) return { key: "checks", name: "格子" };
   if (has("flower") || has("sweet") || has("insect") || has("foam")) return { key: "dots", name: "水玉" };
-  if (shape.family === "beast" && mulberry32(hashSeed(text + "#pat"))() < 0.3) return { key: "stripes", name: "縞" };
-  if (shape.family === "round" && mulberry32(hashSeed(text + "#pat"))() < 0.5) return { key: "rings", name: "同心円" };
+  if (shape.family === "beast" && mulberry32(seedForV25(text, "#pat"))() < 0.3) return { key: "stripes", name: "縞" };
+  if (shape.family === "round" && mulberry32(seedForV25(text, "#pat"))() < 0.5) return { key: "rings", name: "同心円" };
   return { key: "none", name: "無地" };
 }
 function paintPatternV21(ctx, shape, R) {
@@ -4123,7 +4256,7 @@ function buildFamilyShapeV21(text, shape) {
   else if (form === "s") fam = "star";
   else if (form === "r") fam = "round";
   if (!fam) return null; // abstract は従来の手順生成の形のまま（模様だけ付く）
-  const rand = mulberry32(hashSeed(text + "#v21fam"));
+  const rand = mulberry32(seedForV25(text, "#v21fam"));
   const step = n => Math.floor(rand() * n);
   const sem = shape.sem || { round: 0, sharp: 0, elong: 0, thick: 0 };
   // 体格の個性（横幅と部品の大きさの段階）。系統の組み合わせ数を大きく広げる
@@ -4268,7 +4401,7 @@ function buildFamilyShapeV21(text, shape) {
 
 // ---- v21: 個体差（言葉ごとの輪郭の個性。量子化した段階で決定的に付ける） ----
 function individualWarpV21(pts, text, scale) {
-  const rand = mulberry32(hashSeed(text + "#v21warp"));
+  const rand = mulberry32(seedForV25(text, "#v21warp"));
   const a1 = (Math.floor(rand() * 5) - 2) * 0.028 * scale, p1 = Math.floor(rand() * 6) * Math.PI / 3;
   const a2 = (Math.floor(rand() * 5) - 2) * 0.020 * scale, p2 = Math.floor(rand() * 6) * Math.PI / 3;
   const a3 = (Math.floor(rand() * 3) - 1) * 0.012 * scale, p3 = Math.floor(rand() * 6) * Math.PI / 3;
@@ -4356,7 +4489,7 @@ window.__pgV21 = {
 //  必ず違う輪郭にする。決定的（同じ言葉はいつも同じ形）
 // ============================================================
 function uniquenessWarpV22(pts, text, scale) {
-  const rand = mulberry32(hashSeed(text + "#v22uniq"));
+  const rand = mulberry32(seedForV25(text, "#v22uniq"));
   const hs = [];
   for (let k = 0; k < 4; k++) hs.push({ n: 2 + k, a: (rand() * 2 - 1) * 0.05 * scale, p: rand() * Math.PI * 2 });
   // 署名のビンを確実にずらす細い突起は2方向（頂点の少ない形でもどれかが効くように）
@@ -4703,6 +4836,15 @@ window.__pgV24 = {
     shapeTypePairs: auditShapeTypeV24().pairs,
     shapeTypeNonNeutral: auditShapeTypeV24().nonNeutral
   })
+};
+window.__pgV25 = {
+  version: "v25",
+  isRegistered: isRegisteredWordV25,
+  profileOf: wordStatusProfileV25,
+  statsOf: (words) => computeComboStats(words, { size: 100, elong: 0, part: 100 }),
+  caps: STATUS_CAPS_V25,
+  matchup: window.__pgV24.matchup,
+  shapeTypeAudit: auditShapeTypeV24
 };
 
 // ランダムな重ね合わせ（日本語3語、重複なし）を丸ごと作る（v10.2で3語に統一）
@@ -12413,7 +12555,7 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
     var qs = new URLSearchParams(location.search);
     if (qs.has("shot3d")) initShot(qs.get("shot3d"));
     window.PG3D = {
-      ok: true, version: "v24-fx3d",
+      ok: true, version: "v25-fx3d",
       // v11: フィールド（スタジアム）の見た目テーマを切り替える。
       // theme = { floor, wall, rail, gold, led, ledText, cone, fog }（色は16進数）
       // v15: theme.kind（standard/burst/blast/stop/slide）があれば 3D エフェクトの種別も切り替える
