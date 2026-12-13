@@ -35,6 +35,16 @@
   }
   .word-input:focus { border-color: #ffb340; }
   .word-input::placeholder { font-size: 11px; font-weight: normal; color: #7787b5; }
+  /* 対戦者の名前入力（v30: 表示だけに使う。性能には影響しない） */
+  .name-input {
+    width: 100%; box-sizing: border-box; font-size: 13.5px; font-weight: bold; text-align: center;
+    border-radius: 8px; border: 2px solid #4a5a94; background: #141b33; color: #fff;
+    outline: none; padding: 5px 6px; margin: 4px 0 2px; font-family: inherit;
+  }
+  .card.p1 .name-input { border-color: #e74c3c; }
+  .card.p2 .name-input { border-color: #2e86de; }
+  .name-input:focus { border-color: #ffb340; }
+  .name-input::placeholder { font-size: 11px; font-weight: normal; color: #7787b5; }
   /* 重ね合わせの言葉行（v8） */
   .words { display: flex; flex-direction: column; gap: 2px; }
   .word-row { display: flex; gap: 4px; align-items: stretch; }
@@ -161,7 +171,13 @@
   /* 決着コール（v6） */
   #finishcall {
     position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
-    pointer-events: none; z-index: 6; padding: 10px; text-align: center;
+    flex-direction: column; pointer-events: none; z-index: 6; padding: 10px; text-align: center;
+  }
+  /* v30: 決着コールの下に、勝者を色と名前で出す行 */
+  #finishcall .fc-win {
+    font-size: 22px; font-weight: 900; letter-spacing: .03em; margin-top: 8px;
+    text-shadow: 0 2px 0 rgba(0,0,0,.45), 0 4px 12px #000;
+    animation: callpop .45s ease-out;
   }
   #finishcall span {
     font-size: 52px; font-weight: 900; letter-spacing: .04em; color: #fff;
@@ -590,6 +606,8 @@
   .card.p2 .side { color: #1668c4; }
   .word-input { background: #fff; color: #22304f; border-color: #b9c8ee; }
   .word-input::placeholder { color: #93a5cc; }
+  .name-input { background: #fff; color: #22304f; border-color: #b9c8ee; }
+  .name-input::placeholder { color: #93a5cc; }
   .word-tag { background: #eef3ff; color: #6a7cab; border-color: #c3d0f2; }
   .word-tag.base { background: #ffb340; color: #231a05; border-color: #ffb340; }
   .words .word-row:not(:first-child)::before { background: #fff; border-color: #c3d0f2; color: #e08a00; }
@@ -779,6 +797,7 @@
   <div class="cards">
     <div class="card p1" id="card1">
       <div class="side">PLAYER 1（赤）</div>
+      <input type="text" class="name-input" id="name-input1" maxlength="12" placeholder="名前（空欄なら言葉の名前で表示）">
       <div class="words" id="words1"></div>
       <div class="card-btns">
         <button class="add-word-btn" id="addword1" type="button">＋ 言葉を重ねる</button>
@@ -812,6 +831,7 @@
     </div>
     <div class="card p2" id="card2">
       <div class="side">PLAYER 2（青）</div>
+      <input type="text" class="name-input" id="name-input2" maxlength="12" placeholder="名前（空欄なら言葉の名前で表示）">
       <div class="words" id="words2"></div>
       <div class="card-btns">
         <button class="add-word-btn" id="addword2" type="button">＋ 言葉を重ねる</button>
@@ -950,7 +970,7 @@
       ・<b>根性</b>: 回転が残り少なくなると「根性！」が出て、渾身の突進を一度だけ放ちます。当てれば大逆転の目があります。受ける側も、根性中は回転が落ちにくく粘ります<br>
       ・<b>回転スティール</b>: くっついて削り合っていると、回転の遅い方が速い方から回転を少しずつ奪います（スティール！）。終盤まで残る粘り強いコマの勝ち筋です<br>
       ・<b>風の身のこなし</b>: 風属性のコマは接敵しづらく、相手が突っ込んでくると横へ滑ってかわします。正面から当てにくい代わりに、自分から当てに行く力は変わりません<br>
-      ・<b>氷の鏡</b>: とても滑る場所。ぶつかると吹雪が舞い、滑走で氷が削れます。吹き飛ばされて場外になる決着が起きやすい場所です
+      ・<b>氷の鏡</b>: とても滑る場所。ぶつかると吹雪が舞い、滑走で氷が削れます。回転が落ちにくく長く回り続けるので、バーストや場外は起きにくく、回転の残量勝負になりやすい場所です
       <h3>🏟 スタジアム（戦う場所）</h3>
       <div class="field-help-row" id="field-help-row"></div>
       場所は対戦まえに選べます。対戦の途中では変えられません。
@@ -1244,9 +1264,20 @@ const FIELDS = {
     theme3d: { kind: "stop", floor: 0x9c8c49, wall: 0x554c26, rail: 0xa8c256, gold: 0xd9c25e, led: "#d8e6a0", ledText: "STOP FIELD ★ ぬかるみ注意 ★ ", cone: 0xa8c256, fog: 0xb3a566 }
   },
   slide: {
-    name: "氷の鏡", icon: "🧊", tag: "よく滑って吹き飛ぶ",
-    slideMul: 1.75, spinDecayMul: 0.8, wallRest: 1.92, outSpeedMul: 0.72, reverseChance: 0.05, outGuardT: 1.8,
-    dmgMul: 1.05, burstLineAdd: 0, blowMul: 1.8, airChance: 0.65, pockets: 4, blowMin: 9.5, pocketOutMul: 0.62,
+    name: "氷の鏡", icon: "🧊", tag: "よく滑って長く回る",
+    // v30: 氷は「回転が落ちにくく、バーストと場外が起きにくい」場所に変更（ナイト指示）。
+    //      回転の減衰を弱め（0.8→0.55）、ダメージの溜まりを遅くし（dmgMul 1.05→0.85）、
+    //      バーストの条件を厳しくし（ライン+16／回転上限0.45／必要衝撃+3）、
+    //      吹き飛ばしを弱め（blowMul 1.8→1.05、blowMin 9.5→12.5）、場外ラインを標準並みに
+    //      戻して（outSpeedMul 0.72→1.0、pocketOutMul 0.62→0.8）、跳ね返り救済を増やした（0.05→0.3）。
+    //      決着は回転の残量勝負（55秒の残量判定含む）に寄る。
+    //      追調整: 壁の跳ね返り（wallRest 1.92）が速度を増幅し続けて場外が減らなかったため、
+    //      壁はほぼ増幅しない 1.2 に落とし、場外ラインも上げた（outSpeedMul 1.35、
+    //      pocketOutMul 0.9、blowMul 0.9。v30 A/B 計測で調整）。
+    //      試合が長くなると今度はダメージ蓄積でバーストが増えたため、バースト条件も
+    //      厳しくした（ライン+28／回転上限0.35／必要衝撃+5、dmgMul 0.75）。
+    slideMul: 1.75, spinDecayMul: 0.55, wallRest: 1.2, outSpeedMul: 1.35, reverseChance: 0.3, outGuardT: 1.8,
+    dmgMul: 0.75, burstLineAdd: 28, burstSpinCap: 0.35, burstRawAdd: 5, blowMul: 0.9, airChance: 0.65, pockets: 4, blowMin: 12.5, pocketOutMul: 0.9,
     theme: { floor: ["#5d93ad", "#71a9c2", "#85bcd2", "#679eb4", "#48748c"], wall: "#2c5468", gold: "#aee6ff", floorText: "ICE FIELD" },
     theme3d: { kind: "slide", floor: 0x85bcd2, wall: 0x386278, rail: 0x9fe8ff, gold: 0xaee6ff, led: "#c8f2ff", ledText: "ICE FIELD ★ つるつる注意 ★ ", cone: 0xaee6ff, fog: 0xa8d4e8 }
   }
@@ -3360,6 +3391,18 @@ function applyStyleOverride(idx, s) {
 // ---- 重ね合わせの入力UI（v8／v10.1で最大3つに変更）: 1つ目が土台 ----
 const MAX_WORDS = 3;
 const wordState = [["炎の竜"], ["鉄の亀"]];
+// ---- v30: 対戦者の名前（自由に決められる。表示だけに使い、性能には一切影響しない） ----
+// 空欄なら従来どおり言葉の名前で表示する。入力はブラウザに保存して次回も残す
+const NAME_KEY = "pg_names_v1";
+let nameState = ["", ""];
+try { const a = JSON.parse(localStorage.getItem(NAME_KEY) || "[]"); if (Array.isArray(a)) nameState = [String(a[0] || ""), String(a[1] || "")]; } catch (e) { /* 保存が無い環境では空欄で始める */ }
+function dispName(idx) { const n = (nameState[idx] || "").trim(); return n ? n.slice(0, 12) : null; }
+// v30: 勝敗表示の色（P1=赤／P2=青。矢印・カード・ゲージと同じ色分け）
+const SIDE_COLORS = ["#ff3b30", "#2e86de"];
+const SIDE_DOTS = ["🔴", "🔵"];
+// 表示名: 名前が決められていればそれ、無ければコマ（言葉）の名前
+function sideLabel(idx, promptName) { return dispName(idx) || shortName(promptName); }
+function winnerLabel(idx) { const dn = battle.dispNames && battle.dispNames[idx]; return dn || shortName(battle.tops[idx].name); }
 function getWords(idx) {
   const ws = wordState[idx].map(t => (t || "").trim()).filter(t => t.length > 0);
   return ws.length ? ws : ["なぞ"];
@@ -3416,6 +3459,16 @@ function renderWords(idx) {
     add.textContent = left > 0 ? "＋ 言葉を重ねる（あと" + left + "つ）" : "＋ 言葉は" + MAX_WORDS + "つまで";
   }
 }
+// v30: 名前入力の初期値と保存（入力するたびに保存し、次回開いたときも残る）
+[0, 1].forEach(idx => {
+  const el = document.getElementById("name-input" + (idx + 1));
+  if (!el) return;
+  el.value = nameState[idx] || "";
+  el.addEventListener("input", () => {
+    nameState[idx] = el.value;
+    try { localStorage.setItem(NAME_KEY, JSON.stringify(nameState)); } catch (e) { /* 保存できない環境では今回だけ有効 */ }
+  });
+});
 function refreshCard(idx) {
   const s = computeComboStats(getWords(idx), adjState[idx]);
   applyStyleOverride(idx, s);
@@ -5450,6 +5503,13 @@ function startBattle() {
   // v9: 対戦中のコマは stats の複製で戦う（重ねた物が壊れて性能が変わっても、カード側の元データは汚さない）
   battle.tops = [makeTop(Object.assign({}, srcStats[0]), 0), makeTop(Object.assign({}, srcStats[1]), 1)];
   battle.tops.forEach(t => initTopBattleState(t));
+  // v30: この対戦での表示名を確定する（名前が決められていればそれ、無ければ言葉の名前）。
+  //      回転ゲージの見出しも表示名に合わせ、対戦中どちらのコマか名前と色で分かるようにする
+  battle.dispNames = [dispName(0), dispName(1)];
+  for (let i = 0; i < 2; i++) {
+    document.getElementById("gauge-name" + (i + 1)).textContent = sideLabel(i, srcStats[i].prompt) + " の回転";
+    document.getElementById("gauge-name" + (i + 1)).style.color = SIDE_COLORS[i];
+  }
   ensureMatchupV23(battle.tops[0], battle.tops[1]); // 相性は表示しないが、対戦前から裏側で確定させておく
   battle.battleWords = battleWords;
   battle.fieldId = curField;
@@ -5501,7 +5561,10 @@ function showVS() {
   [0, 1].forEach(i => {
     const s = (battle.vsStats || curStats)[i];
     drawVSPreview(document.getElementById("vs-prev" + (i + 1)), s, i);
-    document.getElementById("vs-name" + (i + 1)).textContent = "「" + shortName(s.prompt) + "」";
+    const dn = battle.dispNames && battle.dispNames[i];
+    const vsNameEl = document.getElementById("vs-name" + (i + 1));
+    vsNameEl.textContent = dn ? dn + "（「" + shortName(s.prompt) + "」）" : "「" + shortName(s.prompt) + "」";
+    vsNameEl.style.color = SIDE_COLORS[i];
     const mat = (s.shape.material && s.shape.material.mat) || MATERIALS.normal;
     const ty = typeOfStats(s);
     let vsHtml = "素材：" + mat.name +
@@ -6766,7 +6829,10 @@ function showFinishCall() {
   const txt = battle.finishKind === "burst" ? "バースト！" :
     battle.finishKind === "ring" ? (battle.blowOff ? "吹き飛び場外！" : "場外！") : "回転止まり！";
   el.className = battle.finishKind;
-  el.innerHTML = "<span>" + txt + "</span>";
+  // v30: 決着コールの下に、勝者を色（赤/青）と名前で明示する
+  el.innerHTML = "<span>" + txt + "</span>" +
+    "<div class=\"fc-win\" style=\"color:" + SIDE_COLORS[battle.winner] + "\">" +
+    SIDE_DOTS[battle.winner] + " " + pgEsc(winnerLabel(battle.winner)) + " の勝ち</div>";
   el.style.display = "flex";
   battle.shake = Math.max(battle.shake, 8);
   AU.playSE("impact");
@@ -6783,7 +6849,13 @@ function showResult() {
   const w = battle.tops[winnerIdx], l = battle.tops[1 - winnerIdx];
   const banner = document.getElementById("banner");
   banner.style.display = "flex";
-  document.getElementById("banner-win").textContent = "「" + shortName(w.name) + "」の勝ち！";
+  // v30: 勝者は色で分かるようにする（バナーの枠と見出しを勝った側の色にし、色丸と名前を出す）
+  const wc = SIDE_COLORS[winnerIdx];
+  banner.style.border = "3px solid " + wc;
+  banner.style.boxShadow = "inset 0 0 64px " + wc + "59";
+  const bannerWin = document.getElementById("banner-win");
+  bannerWin.textContent = SIDE_DOTS[winnerIdx] + " 「" + winnerLabel(winnerIdx) + "」の勝ち！";
+  bannerWin.style.color = wc;
   document.getElementById("banner-sub").textContent =
     battle.finishKind === "burst" ? "バースト！ コマが部品に弾け飛んだ！" :
     ringOut ? (battle.blowOff ? "吹き飛ばして場外に！" : "場外に弾き飛ばした！") : "相手の回転を止めた！";
@@ -7159,6 +7231,9 @@ function drawShareCanvas(useLogo) {
   const bw = battle.battleWords || [[], []];
   drawWordChip(ctx, (bw[0] || []).join("＋"), 338, 806, "#e74c3c");
   drawWordChip(ctx, (bw[1] || []).join("＋"), 742, 806, "#2e86de");
+  // v30: 勝者の表示名を、勝った側の色（赤/青）で出す
+  ctx.fillStyle = SIDE_COLORS[wIdx]; ctx.font = "900 42px sans-serif";
+  ctx.fillText(SIDE_DOTS[wIdx] + " " + winnerLabel(wIdx) + " の勝ち！", 540, 856);
   // 決め手と対戦情報（小さめの添え書き）
   const kindTxt = { burst: "🏆 バーストで決着！", ring: "🏆 場外で決着！", spin: "🏆 回転止まりで決着！" }[battle.finishKind] || "🏆 決着！";
   ctx.fillStyle = "#ffd76a"; ctx.font = "bold 40px sans-serif"; ctx.fillText(kindTxt, 540, 902);
@@ -8698,6 +8773,7 @@ window.__pgStats = () => curStats;
 window.__pgAudio = () => ({ ready: AU.ready, ctx: AU.ctx ? AU.ctx.state : null, bgm: AU.curBgm,
   seLoaded: Object.keys(AU.buffers), muted: AU.muted, volume: AU.volume });
 window.__pgBattle = () => ({ state: battle.state, t: battle.t, firstHitAt: battle.firstHitAt, winner: battle.winner, ringOut: battle.ringOut,
+  names: battle.dispNames || null,
   finishKind: battle.finishKind, blowOff: battle.blowOff, centerHits: battle.centerHits, totalHits: battle.totalHits,
   pos: battle.tops.map(t => [Math.round(t.x), Math.round(t.y), Math.round(t.spin / t.spinMax * 100), Math.round(t.r)]),
   dmgTaken: battle.tops.map(t => Math.round(t.dmgTaken)), types: battle.tops.map(t => t.s.type),
@@ -13205,7 +13281,7 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
     var qs = new URLSearchParams(location.search);
     if (qs.has("shot3d")) initShot(qs.get("shot3d"));
     window.PG3D = {
-      ok: true, version: "v29-fx3d",
+      ok: true, version: "v30-fx3d",
       // v11: フィールド（スタジアム）の見た目テーマを切り替える。
       // theme = { floor, wall, rail, gold, led, ledText, cone, fog }（色は16進数）
       // v15: theme.kind（standard/burst/blast/stop/slide）があれば 3D エフェクトの種別も切り替える
