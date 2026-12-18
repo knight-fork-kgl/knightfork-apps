@@ -6740,6 +6740,13 @@ function collide(a, b) {
   AU.clank(maxDmg, impact);
   if (maxDmg >= 11 && battle.t - (battle.buzzT || -9) > 0.2) { battle.buzzT = battle.t; buzz(18); } // v31: 大きな一撃だけ短く振動
   if (curField !== "standard") AU.fieldHit(curField, impact); // v22: フィールド別の衝突音を薄く重ねる
+  // v37: 脳汁演出フック（見た目と音だけ。この関数の物理・ダメージ・乱数消費は全て終わった後に呼ぶ）
+  if (window.PG37 && PG37.onHit) {
+    try {
+      PG37.onHit({ x: hitX, y: hitY, dmg: maxDmg, impact, dmgScale,
+        atkIdx: d1 >= d2 ? a.idx : b.idx, defIdx: d1 >= d2 ? b.idx : a.idx, nx, ny });
+    } catch (e) { /* 演出が失敗しても対戦は続行 */ }
+  }
   // 床の傷: 強い激突ほど長く残る傷が付く（削り合いは薄く）
   battle.scratches.push({ x: hitX, y: hitY, a: Math.random() * Math.PI,
     len: dmgScale === 1 ? 16 + impact * 0.14 : 9 + impact * 0.07,
@@ -7745,6 +7752,11 @@ function drawTop(t) {
   const ctx = cx2;
   ctx.save();
   ctx.translate(t.x + (t.ox || 0), t.y + (t.oy || 0));
+  // v37: スカッシュ＆ストレッチ（衝突の瞬間、進行方向に最大15%つぶれる。PG37 が t._sq37 を立てる。描画のみ）
+  if ((t._sq37 || 0) > 0.01 && !t.toppled) {
+    const sqA = t._sqA37 || 0, sqK = Math.min(1, t._sq37) * 0.15;
+    ctx.rotate(sqA); ctx.scale(1 - sqK, 1 + sqK); ctx.rotate(-sqA);
+  }
   const mat = (t.s.shape.material && t.s.shape.material.mat) || MATERIALS.normal;
   const spinRatio = clamp(t.spin / t.spinMax, 0, 1);
   const airborne = t.air > 0;
@@ -7856,6 +7868,14 @@ function drawTop(t) {
   ctx.lineWidth = 5;
   ctx.strokeStyle = t.idx === 0 ? "#e74c3c" : "#2e86de";
   ctx.stroke();
+  // v37: ヒット直後の白フラッシュ（コマ全体が一瞬白く光る。PG37 が t._flash37 を立てる。描画のみ）
+  if ((t._flash37 || 0) > 0.02) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(0.85, t._flash37);
+    ctx.globalCompositeOperation = "lighter";
+    path(); ctx.fillStyle = "#ffffff"; ctx.fill();
+    ctx.restore();
+  }
   // 高速回転のブラー: 速いほど形が円盤状に溶けて見え、低速になるにつれて形が現れる（実物の見え方）
   const blurF = (!t.toppled && battle.state === "fight") ? clamp((spinRatio - 0.38) / 0.62, 0, 1) : 0;
   if (blurF > 0) {
@@ -8236,7 +8256,11 @@ function loop(ts) {
     battle.camPunch *= Math.exp(-6 * dt); // 最初の激突などの一瞬の押し込み
     cx2.save();
     cx2.translate(CX, CY); cx2.scale(cam.z + battle.camPunch, cam.z + battle.camPunch); cx2.translate(-cam.x, -cam.y);
-    if (battle.shake > 0.2) cx2.translate((Math.random() - 0.5) * battle.shake, (Math.random() - 0.5) * battle.shake);
+    if (battle.shake > 0.2) {
+      // v37: PG37 があれば滑らかなノイズで揺らす（トラウマ式シェイクの見た目側）。無ければ従来のランダム
+      if (window.PG37 && PG37.smoothShake) { const so37 = PG37.smoothShake(battle.shake); cx2.translate(so37.x, so37.y); }
+      else cx2.translate((Math.random() - 0.5) * battle.shake, (Math.random() - 0.5) * battle.shake);
+    }
     battle.shake *= 0.86;
     drawStadium();
     battle.tops.forEach(drawTop);
@@ -12660,7 +12684,10 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
         ms.forEach(function (mm) {
           var found = false;
           for (var i = 0; i < matRecs.length; i++) if (matRecs[i].mat === mm) found = true;
-          if (!found) matRecs.push({ mat: mm, base: (mm.opacity == null ? 1 : mm.opacity) });
+          if (!found) matRecs.push({ mat: mm, base: (mm.opacity == null ? 1 : mm.opacity),
+            // v37: 白フラッシュ用に素材の基準 emissive（色と強さ）を記録しておく
+            emi: mm.emissive ? mm.emissive.clone() : null,
+            emiI: (mm.emissiveIntensity == null ? 1 : mm.emissiveIntensity) });
         });
       }
     });
@@ -12727,6 +12754,33 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
       if (da.life <= 0) { scene.remove(da.g); detachedAnims.splice(di, 1); }
     }
   }
+  // ---------- v37: 3D側ジュース（コマ単位のスカッシュ＆白フラッシュ） ----------
+  // PG37.onHit（index.html）から PG3D.juiceHit(idx, {flash, squash, angle}) で通知を受け、
+  // コマごとに状態を持ち、実時計で減衰させる（減衰率は2D側 PG37 と同じ:
+  // フラッシュ exp(-10dt)／スカッシュ exp(-9dt)）。あくまで描画だけの演出で、
+  // 物理・ダメージ・勝敗・乱数消費には一切触らない。
+  var juiceByIdx = {};   // idx -> { sq, sqA, flash, last }
+  var juiceWhite = null;
+  function juiceHit(idx, o) {
+    if (typeof idx !== "number" || !o) return;
+    var j = juiceByIdx[idx];
+    if (!j) j = juiceByIdx[idx] = { sq: 0, sqA: 0, flash: 0, last: performance.now() };
+    var f = Math.max(0, Math.min(1, o.flash || 0));
+    var s = Math.max(0, Math.min(1, o.squash || 0));
+    if (f > j.flash) j.flash = f;
+    if (s > 0 && s >= j.sq) { j.sq = s; j.sqA = (typeof o.angle === "number" ? o.angle : 0); }
+    j.last = performance.now();
+  }
+  function juiceDecayAll(now) {
+    for (var k in juiceByIdx) {
+      var j = juiceByIdx[k];
+      var dt = Math.min(0.05, Math.max(0, (now - (j.last || now)) / 1000));
+      j.last = now;
+      if (dt <= 0) continue;
+      if (j.flash > 0) { j.flash *= Math.exp(-10 * dt); if (j.flash < 0.02) j.flash = 0; }
+      if (j.sq > 0) { j.sq *= Math.exp(-9 * dt); if (j.sq < 0.01) j.sq = 0; }
+    }
+  }
   function placeTop(e, t, inFight) {
     var s = t.s;
     e.root.visible = !t.burst;
@@ -12737,11 +12791,22 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
       t.growPulse = Math.max(0, t.growPulse - 1 / 60);
       pulseF = 1 + 0.22 * Math.sin(Math.min(1, (1.2 - t.growPulse) / 1.2) * Math.PI);
     }
-    e.root.scale.setScalar(Math.max(1, s.diameter) * pulseF);
+    var baseScale = Math.max(1, s.diameter) * pulseF;
     e.root.position.set(
       t.x + (t.ox || 0) - 360,
       t.air > 0 ? 14 : 0,
       (t.y + (t.oy || 0) - 360) / SINE);
+    // v37: 3Dジュースのスカッシュ（衝突軸方向へ最大15%つぶす。描画のみ）。
+    // root を軸の向きへ回してローカルXを軸方向にそろえ、X=圧縮／Z=直交へ膨らみ／Y=縦へ少し膨らませる
+    var jj = juiceByIdx[t.idx];
+    var sqK = (jj && !t.toppled) ? Math.min(1, jj.sq) * 0.15 : 0;
+    if (sqK > 0.0015) {
+      e.root.rotation.y = -jj.sqA;
+      e.root.scale.set(baseScale * (1 - sqK), baseScale * (1 + sqK * 0.45), baseScale * (1 + sqK * 0.7));
+    } else {
+      e.root.rotation.y = 0;
+      e.root.scale.setScalar(baseScale);
+    }
     e.spin.rotation.y = -t.angle;
     // v10: 決着後の余韻では、勝者をゆっくり回して大きく見せる
     if (showcaseIdx >= 0 && t.idx === showcaseIdx) e.spin.rotation.y -= frameCount * 0.011;
@@ -12770,6 +12835,25 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
     var dimF = (showcaseIdx >= 0 && t.idx !== showcaseIdx) ? 0.32 : 1;
     for (var i = 0; i < e.matRecs.length; i++)
       e.matRecs[i].mat.opacity = e.matRecs[i].base * (1 - blurF * 0.3) * dimF;
+    // v37: 3Dジュースの白フラッシュ（素材の emissive を白へ寄せる発光。描画のみ）。
+    // 基準値は buildModel の matRecs に記録済みで、フラッシュが切れたら必ず元へ戻す。
+    // PG3D.hitFX（粒子・リング）とは独立した素材側の発光なので、重なっても破綻しない
+    var fl37 = jj ? jj.flash : 0;
+    if (fl37 > 0.005 || e._juiceFlashOn) {
+      if (!juiceWhite) juiceWhite = new THREE.Color(1, 1, 1);
+      for (var fi = 0; fi < e.matRecs.length; fi++) {
+        var rec = e.matRecs[fi];
+        if (!rec.emi) continue;
+        if (fl37 > 0.005) {
+          rec.mat.emissive.copy(rec.emi).lerp(juiceWhite, Math.min(1, fl37));
+          rec.mat.emissiveIntensity = rec.emiI + fl37 * 1.5;
+        } else {
+          rec.mat.emissive.copy(rec.emi);
+          rec.mat.emissiveIntensity = rec.emiI;
+        }
+      }
+      e._juiceFlashOn = fl37 > 0.005;
+    }
     e.model.visible = blurF < 0.97;
     // 相性のオーラ（v10）: 種類ごとに違うゆらめき方で「生きている気配」を出す
     // 炎 = 早く不規則にゆらめく／帯電 = 鋭く点滅／蒸気 = ゆっくり膨らむ／その他 = 静かな脈動
@@ -12813,6 +12897,7 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
     requestAnimationFrame(frame);
     if (!renderer) return;
     if (shotMode) { renderShot(); return; }
+    juiceDecayAll(performance.now()); // v37: コマ単位ジュースの実時計減衰（描画のみ）
     var used = [], i, e;
     if (battle.state === "idle") {
       if (!idleDemos || idleDemos[0].s !== curStats[0] || idleDemos[1].s !== curStats[1])
@@ -13726,6 +13811,32 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
       setLaunchArrows: function (list) { try { drawLaunchArrows(list || []); } catch (e) { /* 矢印が出なくても対戦は続行 */ } return true; },
       // v15: 衝突点の場所固有エフェクト（index.html の collide から呼ばれる。演出のみ）
       hitFX: function (sx, sy, impact) { try { fxHit(sx, sy, impact || 100); } catch (e) { /* エフェクトが失敗しても対戦は続行 */ } },
+      // v37: コマ単位ジュースの通知口（PG37.onHit / burstFinale から呼ばれる。演出のみ）
+      // o = { flash: 0〜1, squash: 0〜1, angle: 衝突軸の角度（2D座標系ラジアン） }
+      juiceHit: function (idx, o) { try { juiceHit(idx, o || {}); } catch (e) { /* エフェクトが失敗しても対戦は続行 */ } },
+      // v37: 検証用: コマ単位ジュースの状態と、素材へ実際に反映された発光量・拡縮を返す
+      juiceStats: function () {
+        var out = { byIdx: {}, live: {} };
+        for (var k in juiceByIdx) {
+          var j = juiceByIdx[k];
+          out.byIdx[k] = { sq: Math.round(j.sq * 1000) / 1000, flash: Math.round(j.flash * 1000) / 1000, sqA: j.sqA };
+        }
+        if (typeof battle !== "undefined" && battle.tops) {
+          for (var i = 0; i < battle.tops.length; i++) {
+            var t = battle.tops[i], en = modelCache.get(t.s);
+            if (!en) continue;
+            var lift = 0;
+            for (var m = 0; m < en.matRecs.length; m++) {
+              var r = en.matRecs[m];
+              if (r.emi) lift = Math.max(lift, r.mat.emissiveIntensity - r.emiI);
+            }
+            out.live[t.idx] = { flashLift: Math.round(lift * 1000) / 1000,
+              scaleX: en.root.scale.x, scaleY: en.root.scale.y, scaleZ: en.root.scale.z,
+              rotY: en.root.rotation.y, base: Math.max(1, t.s.diameter) };
+          }
+        }
+        return out;
+      },
       // v15: 検証用: 3D エフェクトの生成数・生存数を返す
       fxStats: function () {
         var active = { add: 0, star: 0, soft: 0 };
@@ -15944,6 +16055,848 @@ window.__pg35 = {
   peerState: () => { const p = PG33.net.peer; return p ? { exists: true, disconnected: !!p.disconnected, destroyed: !!p.destroyed, id: p.id || null } : { exists: false }; },
   joinTries: () => PG33.net._joinTries || 0,
   hasWakeLockApi: () => !!navigator.wakeLock
+};
+
+// ============================================================
+// v36: 全員ランキング（全員の順位表）
+//  - 記録の置き場は Cloudflare Worker + KV（別途構築）。ゲーム側は
+//    RANK_API（末尾スラッシュなしのベースURL）経由で送受信するだけ
+//  - 送信はランダムバトル（レート戦）の結果確定時に1回だけ。
+//    フレンドバトル（レート不変）では送らない
+//  - 送信・取得の失敗は静かに失敗し、対戦や画面の進行を妨げない
+//  - 順位表に出るのは名前・レート・勝敗のみ（全員に公開される前提の情報）。
+//    他人の性能数値・相性は従来どおり出さない
+//  - 端末IDと「初回説明を見たか」は localStorage（pg36_v1）に保存する
+// ============================================================
+const RANK_API = "https://RANK-API-PLACEHOLDER.workers.dev";
+// 未接続ガード: 実効API（検証用 override があればそちら、無ければ RANK_API）に
+// "PLACEHOLDER" を含む間は、全員ランキング節を表示せず、スコア送信も行わない。
+// RANK_API を実URLに差し替えれば、このガードは何もせず従来どおり動く
+// （差し替えだけで有効化できる）。
+function pg36RankEnabled() {
+  return String(window.__pg36ApiOverride || RANK_API).indexOf("PLACEHOLDER") < 0;
+}
+const PG36_KEY = "pg36_v1";
+function pg36Default() { return { pid: "", notice: false }; }
+function loadPg36() {
+  try { const s = JSON.parse(localStorage.getItem(PG36_KEY) || "null"); if (s && typeof s === "object") return Object.assign(pg36Default(), s); } catch (e) { /* 初期値 */ }
+  return pg36Default();
+}
+function pg36GenId() {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+  let id = "";
+  try {
+    const buf = new Uint8Array(24);
+    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(buf);
+    else for (let i = 0; i < buf.length; i++) buf[i] = Math.floor(Math.random() * 256);
+    for (let i = 0; i < buf.length; i++) id += chars[buf[i] % 64];
+  } catch (e) {
+    id = "";
+    for (let i = 0; i < 24; i++) id += chars[Math.floor(Math.random() * 64)];
+  }
+  return id;
+}
+
+const PG36 = {
+  store: loadPg36(),
+  tab: "all",          // "all" | "month"
+  cache: null,         // 最後に取得できた /ranking の応答
+  loading: false,
+  loadFailed: false,
+  save() { try { localStorage.setItem(PG36_KEY, JSON.stringify(this.store)); } catch (e) { /* 保存できない環境では今回だけ有効 */ } },
+  playerId() {
+    if (!this.store.pid) { this.store.pid = pg36GenId(); this.save(); }
+    return this.store.pid;
+  },
+  apiBase() { return String(window.__pg36ApiOverride || RANK_API).replace(/\/+$/, ""); },
+
+  // ---- 送信 ----
+  payload() {
+    const s = PG33.store;
+    const clamp = v => Math.max(100, Math.min(5000, Math.round((typeof v === "number" && isFinite(v)) ? v : 1500)));
+    const nm = String(nameState[0] || "").slice(0, 12);
+    return {
+      id: this.playerId(),
+      name: nm || "ゲスト",
+      ratingAll: clamp(s.ratingAll != null ? s.ratingAll : s.rating),
+      ratingMonth: clamp(s.ratingMonth != null ? s.ratingMonth : s.rating),
+      wins: s.netW | 0,
+      losses: s.netL | 0
+    };
+  },
+  submitScore() {
+    // 対戦結果の送信。失敗（オフライン・429・サーバーエラー）は静かに諦める
+    if (!pg36RankEnabled()) return; // ランキング未接続（仮値）の間は送信しない
+    if (typeof fetch !== "function") return;
+    const first = !this.store.notice;
+    let body;
+    try { body = JSON.stringify(this.payload()); } catch (e) { return; }
+    fetch(this.apiBase() + "/score", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body
+    }).then(r => {
+      if (first && r && r.ok) {
+        this.store.notice = true;
+        this.save();
+        this.showFirstNotice();
+      }
+    }).catch(() => { /* 静かに失敗 */ });
+  },
+  showFirstNotice() {
+    const res = document.getElementById("result");
+    if (!res || document.getElementById("pg36-first-note")) return;
+    const div = document.createElement("div");
+    div.id = "pg36-first-note";
+    div.className = "pg35-note";
+    div.textContent = "🌐 ネット対戦の結果（名前とレート）が、全員ランキングに送られました。順位は「🎵 BGM・ごほうび」の中の『🌐 全員ランキング』で見られます。";
+    res.appendChild(div);
+  },
+
+  // ---- 取得と表示 ----
+  fetchRanking() {
+    if (typeof fetch !== "function") return Promise.reject(new Error("no fetch"));
+    return fetch(this.apiBase() + "/ranking?id=" + encodeURIComponent(this.playerId()))
+      .then(r => { if (!r || !r.ok) throw new Error("bad status"); return r.json(); });
+  },
+  loadRanking() {
+    const body = document.getElementById("pg36-rank-body");
+    if (!body || this.loading) return;
+    this.loading = true;
+    this.loadFailed = false;
+    this.renderRankBody();
+    this.fetchRanking().then(j => {
+      this.loading = false;
+      if (j && j.ok) { this.cache = j; this.loadFailed = false; }
+      else this.loadFailed = true;
+      this.renderRankBody();
+    }).catch(() => {
+      this.loading = false;
+      this.loadFailed = true;
+      this.renderRankBody();
+    });
+  },
+  myRankHtml() {
+    const j = this.cache;
+    if (!j) return "";
+    const one = (m, label, rating) => {
+      if (m && m.rank) return "あなたは" + label + " <b>" + m.rank + "位</b>／" + m.total + "人中（レート " + rating + "）";
+      return label + "ランキングにはまだ登録がありません（ランダムバトルをすると登録されます）";
+    };
+    const s = PG33.store;
+    const all = (s.ratingAll != null) ? s.ratingAll : s.rating;
+    const mon = (s.ratingMonth != null) ? s.ratingMonth : s.rating;
+    return "<div class='pg36-my'>" + one(j.myAll, "全体", all) + "<br>" + one(j.myMonth, "今月", mon) + "</div>";
+  },
+  rankRowsHtml() {
+    const j = this.cache;
+    if (!j) return "";
+    const rows = this.tab === "month" ? (j.monthTop || []) : (j.allTop || []);
+    if (!rows.length) return "<div class='bgm-note'>まだ記録がありません。ランダムバトルをすると、ここに順位が並びます。</div>";
+    let html = "";
+    rows.forEach((r, i) => {
+      const rating = this.tab === "month" ? r.ratingMonth : r.ratingAll;
+      html += "<div class='ach-row" + (i === 0 ? " done" : "") + "'><div class='ach-name'>" + (i + 1) + "位: " + pgEsc(r.name) +
+        "</div><div class='ach-cond'>" + (this.tab === "month" ? "今月レート " : "全体レート ") + rating + "（" + tierOf(rating) + "帯）／ " + (r.wins | 0) + "勝" + (r.losses | 0) + "敗</div></div>";
+    });
+    return html;
+  },
+  renderRankBody() {
+    const body = document.getElementById("pg36-rank-body");
+    if (!body) return;
+    const my = document.getElementById("pg36-my-rank");
+    if (this.loading) {
+      body.innerHTML = "<div class='bgm-note'>読み込み中…</div>";
+      if (my) my.innerHTML = "";
+      return;
+    }
+    if (this.loadFailed || !this.cache) {
+      body.innerHTML = "<div class='bgm-note'>順位表を取得できませんでした。通信環境を確認して、もう一度試してください。</div>" +
+        "<button type='button' class='pg36-retry' id='pg36-retry'>🔄 もう一度読み込む</button>";
+      const rb = document.getElementById("pg36-retry");
+      if (rb) rb.addEventListener("click", () => this.loadRanking());
+      if (my) my.innerHTML = "";
+      return;
+    }
+    if (my) my.innerHTML = this.myRankHtml();
+    body.innerHTML = this.rankRowsHtml();
+  },
+  buildSection(sec) {
+    sec.innerHTML =
+      "<div class='bgm-sec-cap'>🌐 全員ランキング</div>" +
+      "<div class='bgm-note'>全プレイヤーの順位表です。出るのは名前・レート・勝敗だけです。ランダムバトルの結果が自動で反映されます（フレンドバトルは反映されません）。</div>" +
+      "<div id='pg36-my-rank'></div>" +
+      "<div class='pg36-tabs'>" +
+      "<button type='button' class='pg36-tab' id='pg36-tab-all'>🏆 全体順位</button>" +
+      "<button type='button' class='pg36-tab' id='pg36-tab-month'>📅 今月順位</button>" +
+      "<button type='button' class='pg36-tab pg36-refresh' id='pg36-refresh'>🔄 更新</button>" +
+      "</div>" +
+      "<div id='pg36-rank-body'></div>";
+    const setTab = t => {
+      this.tab = t;
+      const a = document.getElementById("pg36-tab-all"), m = document.getElementById("pg36-tab-month");
+      if (a) a.classList.toggle("active", t === "all");
+      if (m) m.classList.toggle("active", t === "month");
+      this.renderRankBody();
+    };
+    document.getElementById("pg36-tab-all").addEventListener("click", () => setTab("all"));
+    document.getElementById("pg36-tab-month").addEventListener("click", () => setTab("month"));
+    document.getElementById("pg36-refresh").addEventListener("click", () => this.loadRanking());
+    setTab(this.tab);
+    this.loadRanking();
+  }
+};
+window.PG36 = PG36;
+
+// ランキング節の見た目（この節専用の最小限のスタイル）
+(function () {
+  if (document.getElementById("pg36-style")) return;
+  const st = document.createElement("style");
+  st.id = "pg36-style";
+  st.textContent =
+    ".pg36-tabs{display:flex;gap:8px;margin:10px 0}" +
+    ".pg36-tab{flex:1;min-height:44px;border-radius:10px;border:2px solid #34558b;background:#16233c;color:#cfe2ff;font-size:14.5px;font-weight:700;cursor:pointer}" +
+    ".pg36-tab.active{background:#34558b;color:#fff;border-color:#7fb0ff}" +
+    ".pg36-tab:active{transform:scale(.98)}" +
+    ".pg36-refresh{flex:0 0 76px}" +
+    ".pg36-my{background:#2b1a08;border:1px solid #ffb340;color:#ffe9c9;border-radius:10px;padding:9px 12px;font-size:13.5px;line-height:1.7;margin:8px 0}" +
+    ".pg36-my b{color:#ffb340}" +
+    ".pg36-retry{min-height:44px;padding:8px 18px;border-radius:10px;border:2px solid #34558b;background:#16233c;color:#cfe2ff;font-size:14.5px;font-weight:700;cursor:pointer}";
+  document.head.appendChild(st);
+})();
+
+// コレクション画面（🎵 BGM・ごほうび）に全員ランキング節を追加する
+(function () {
+  const oRC = PG33.renderCollections.bind(PG33);
+  PG33.renderCollections = function () {
+    oRC();
+    if (!pg36RankEnabled()) return; // ランキング未接続（仮値）の間は節自体を出さない
+    const panel = document.getElementById("bgm-panel");
+    if (!panel) return;
+    let sec = document.getElementById("pg36-rank-sec");
+    if (!sec) {
+      sec = document.createElement("div");
+      sec.id = "pg36-rank-sec";
+      panel.appendChild(sec);
+      PG36.buildSection(sec);
+    }
+  };
+})();
+
+// ランダムバトル（レート戦）の決着時だけ、結果を全員ランキングへ送る。
+// 判定は PG33 本体のレート処理が実際に走ったこと（ネット対戦の勝敗数が
+// ちょうど1増えたこと）で行う。フレンドバトルはレート処理自体が止まる
+// ため勝敗数が増えず、送信されない。
+const __pg36OrigEnd = PG33.onBattleEnd.bind(PG33);
+PG33.onBattleEnd = function (w) {
+  const s = PG33.store;
+  const before = (s.netW | 0) + (s.netL | 0);
+  const r = __pg36OrigEnd(w);
+  try {
+    const after = (s.netW | 0) + (s.netL | 0);
+    const isNet = typeof battle !== "undefined" && battle.mode === "net" && PG33.net.active;
+    if (isNet && after === before + 1 && PG33.net.matchKind !== "friend") PG36.submitScore();
+  } catch (e) { /* ランキング送信まわりが失敗しても対戦結果は守る */ }
+  return r;
+};
+
+// 検証用フック（v36）
+window.__pg36 = {
+  version: "v36",
+  enabled: () => pg36RankEnabled(),
+  api: () => PG36.apiBase(),
+  setApi: u => { window.__pg36ApiOverride = u || null; },
+  playerId: () => PG36.playerId(),
+  store: () => JSON.parse(JSON.stringify(PG36.store)),
+  payload: () => PG36.payload(),
+  submit: () => PG36.submitScore(),
+  load: () => PG36.loadRanking(),
+  tab: () => PG36.tab,
+  cache: () => PG36.cache ? JSON.parse(JSON.stringify(PG36.cache)) : null,
+  section: () => !!document.getElementById("pg36-rank-sec")
+};
+
+// ============================================================
+// v37: 脳汁（ジュース）強化
+//  - 光: ヒット白フラッシュ／衝撃の輪／バースト時のフラッシュ＋ビネット／
+//        ビート連動の背景パルス／コマの残像トレイル／粒子ティア強化
+//  - 動き: トラウマ式スクリーンシェイク（トラウマ²・滑らかノイズ）／
+//        ヒットストップ階層化／スカッシュ＆ストレッチ（最大15%）
+//  - 音: バトルBGMへの四つ打ちキック＋サイドチェイン風ポンピング（142BPM・
+//        Aマイナー＝バトルBGMの設計値に合わせる）／ヒット音の低音＋高音レイヤー
+//        （ピッチ±10%ランダム）／コンボ連動ピッチライザー／会心ドロップ／
+//        操作音の音階寄せ／バースト決着音。全部 WebAudio 合成・自作
+//  - ギミック: 「あと少し」ゲージ脈動／僅差負けの専用表示＋リベンジ強調／
+//        演出の強さ設定（ふつう／つよめ／おさえめ）
+//  - 大原則: 演出は見た目と音だけ。対戦の物理・ダメージ計算・勝敗判定・
+//    乱数の消費順には一切触らない。ヒットストップは既存の battle.hitstop
+//    （v15/v35 の仕組み）へ Math.max でそろえるだけで、二重適用はしない。
+//    コア側フックは resolveHit の物理処理が全て終わった後に置いてある
+//  - 進捗は localStorage（pg37_v1）に保存する
+// ============================================================
+const PG37_KEY = "pg37_v1";
+function pg37Default() { return { fxLevel: "normal" }; }
+function pg37Load() {
+  try { const s = JSON.parse(localStorage.getItem(PG37_KEY) || "null"); if (s && typeof s === "object") return Object.assign(pg37Default(), s); } catch (e) { /* 初期値 */ }
+  return pg37Default();
+}
+// バトルBGMのキー（Aマイナー）のペンタトニック。操作音をこの音階に寄せる
+const PG37_SCALE = [220.00, 261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 659.25];
+const PG37 = {
+  store: pg37Load(),
+  save() { try { localStorage.setItem(PG37_KEY, JSON.stringify(this.store)); } catch (e) { /* 保存できない環境では今回だけ有効 */ } },
+  // 演出ティア定義（仕様: 粒子 小4／中12／大30、ヒットストップ 通常40ms／強70ms／会心120ms）
+  TIERS: {
+    graze: { parts: 0,  trauma: 0,    hitstop: 0 },
+    small: { parts: 4,  trauma: 0.12, hitstop: 0.04 },
+    mid:   { parts: 12, trauma: 0.30, hitstop: 0.07 },
+    big:   { parts: 30, trauma: 0.50, hitstop: 0.07 },
+    crit:  { parts: 10, trauma: 0.65, hitstop: 0.12 }
+  },
+  BPM: 142, // バトルBGM「疾走バトル」の設計テンポ（bgm-design.md）
+  trauma: 0, pulse: 0, vig: 0, critGlowT: 0,
+  combo: { idx: -1, n: 0, at: 0 },
+  hitCount: 0, lastHit: null, lastNear: false, nearCount: 0,
+  gaugeNear: [false, false],
+  beat: { timer: null, nextT: 0, step: 0, kicks: 0 },
+  _critSeen: 0, _prevState: "idle", _trailT: 0, _wallVr: [null, null], _wallT: 0, _critDropT: 0, _duck: null, _lastFrame: 0,
+  mul() {
+    const lv = this.store.fxLevel;
+    if (lv === "strong") return { shake: 1.35, flash: 1.3, parts: 1.3, hitstop: 1.15, pulse: 1.3 };
+    if (lv === "calm") return { shake: 0.35, flash: 0.4, parts: 0.6, hitstop: 0.5, pulse: 0.5 };
+    return { shake: 1, flash: 1, parts: 1, hitstop: 1, pulse: 1 };
+  },
+  tierOf(h, isCrit) {
+    if (isCrit) return "crit";
+    if (h.dmgScale !== 1) return "graze";
+    if (h.dmg >= 11) return "big";
+    if (h.dmg >= 6.5) return "mid";
+    return "small";
+  },
+  // この resolveHit 呼び出しの中で起きた会心を critLog の増分から拾う（_critNow は既に消えているため）
+  critDelta() {
+    const log = (typeof battle !== "undefined" && battle.critLog) || [];
+    if (log.length < this._critSeen) this._critSeen = 0;
+    const news = log.slice(this._critSeen);
+    this._critSeen = log.length;
+    return news.length ? news[news.length - 1] : null;
+  },
+  // ===== ヒット演出の入口（コアの resolveHit 末尾から呼ばれる。演出のみ） =====
+  onHit(h) {
+    if (typeof battle === "undefined" || !battle.tops || battle.tops.length < 2) return;
+    if (battle.state !== "fight" && battle.state !== "finish") return;
+    const critEv = this.critDelta();
+    const M = this.mul();
+    const tier = this.tierOf(h, !!critEv);
+    const T = this.TIERS[tier];
+    const atk = battle.tops[h.atkIdx], def = battle.tops[h.defIdx];
+    this.lastHit = { tier, dmg: h.dmg, crit: !!critEv, at: performance.now() };
+    this.hitCount++;
+    if (tier === "graze") return;
+    // ヒットストップ階層化: 既存 battle.hitstop への Math.max のみ（描画側の既存仕組み。
+    // 実時計で減衰して復帰する）。強ヒット（dmg>=11）は本体が 0.075〜0.10、会心は v35 が
+    // 0.12 を既に入れているので触らない＝二重適用しない
+    if (tier === "small" || tier === "mid") battle.hitstop = Math.max(battle.hitstop, T.hitstop * M.hitstop);
+    // トラウマ加算（シェイク量への変換は frame 側で trauma^2 で行う）
+    this.trauma = Math.min(1, this.trauma + T.trauma);
+    // 粒子ティア（属性色＋白の2色混合。粒の物理は既存の火花＝重力＋減衰）
+    const col = (typeof TYPE_INFO !== "undefined" && atk && TYPE_INFO[atk.type11]) ? TYPE_INFO[atk.type11].color : "#ffd76a";
+    const nAll = Math.round(T.parts * M.parts);
+    if (nAll > 0 && typeof spawnSparks === "function") {
+      const nCol = Math.ceil(nAll * 0.6), nWh = nAll - nCol;
+      if (nCol > 0) spawnSparks(h.x, h.y, nCol, col, tier === "big");
+      if (nWh > 0) spawnSparks(h.x, h.y, nWh, "#ffffff", tier === "big");
+    }
+    // 衝撃の輪（ショックウェーブ）: 中以上のヒットで接触点から広がる
+    if (tier === "mid" || tier === "big" || tier === "crit") {
+      battle.rings.push({ x: h.x, y: h.y, r: tier === "big" ? 16 : 12, life: 0.38, max: 0.38, strong: true, color: tier === "crit" ? "#ffffff" : col });
+    }
+    // 白フラッシュ＋スカッシュ（受けた側のコマに立てる。描画は drawTop の v37 フック）
+    if (def) {
+      def._flash37 = Math.min(1, (tier === "crit" ? 0.95 : tier === "big" ? 0.8 : tier === "mid" ? 0.6 : 0.4) * M.flash);
+      def._sq37 = tier === "small" ? 0.45 : tier === "mid" ? 0.7 : 1;
+      def._sqA37 = Math.atan2(h.ny || 0, h.nx || 1);
+    }
+    // v37: 3D表示側へも同じ値を通知する（pg3d.js のコマ単位ジュース。強さ設定の倍率は
+    // 上の _flash37 に織り込み済み。描画のみで物理・乱数には触らない）
+    if (def && window.PG3D && PG3D.ok && PG3D.juiceHit) {
+      try { PG3D.juiceHit(h.defIdx, { flash: def._flash37 || 0, squash: def._sq37 || 0, angle: def._sqA37 || 0 }); } catch (e) { /* 演出が失敗しても対戦は続行 */ }
+    }
+    if (tier === "crit") this.critGlowT = 2.2;
+    // 音: コンボ連動ライザーを進め、ヒットレイヤー or 会心ドロップを鳴らす
+    this.comboHit(h.atkIdx);
+    if (tier === "crit") this.critDrop();
+    else this.hitLayer(tier);
+  },
+  comboHit(idx) {
+    const now = (typeof battle !== "undefined" ? battle.t : 0);
+    if (this.combo.idx === idx && now - this.combo.at < 1.6) this.combo.n++;
+    else { this.combo.idx = idx; this.combo.n = 1; }
+    this.combo.at = now;
+  },
+  riserMul() { return Math.pow(2, Math.min(Math.max(this.combo.n - 1, 0), 12) / 12); },
+  // ===== 音（全部 WebAudio 合成・自作。AU の seGain へ PG37 専用バス経由で出す） =====
+  out() {
+    if (!AU.ctx) return null;
+    if (!this._duck) {
+      this._duck = AU.ctx.createGain();
+      this._duck.gain.value = 1;
+      this._duck.connect(AU.seGain || AU.master);
+    }
+    return this._duck;
+  },
+  kickAt(t, vol) {
+    if (!AU.ctx) return;
+    const c = AU.ctx;
+    try {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = "sine";
+      o.frequency.setValueAtTime(150, t);
+      o.frequency.exponentialRampToValueAtTime(43, t + 0.11);
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      o.connect(g); g.connect(AU.seGain || AU.master);
+      o.start(t); o.stop(t + 0.26);
+    } catch (e) { /* 音が出なくても対戦は続行 */ }
+  },
+  pumpAt(t, spb) {
+    const d = this.out(); if (!d) return;
+    try {
+      const g = d.gain;
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(0.45, t);
+      g.linearRampToValueAtTime(1, t + spb * 0.62);
+    } catch (e) { /* 音が出なくても対戦は続行 */ }
+  },
+  hatAt(t, vol) {
+    if (!AU.ctx) return;
+    const c = AU.ctx;
+    try {
+      const s = c.createBufferSource(); s.buffer = AU.noiseBuffer();
+      const f = c.createBiquadFilter(); f.type = "highpass"; f.frequency.value = 7200;
+      const g = c.createGain();
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.035);
+      s.connect(f); f.connect(g); g.connect(this.out() || AU.seGain);
+      s.start(t); s.stop(t + 0.05);
+    } catch (e) { /* 音が出なくても対戦は続行 */ }
+  },
+  clapAt(t, vol) {
+    if (!AU.ctx) return;
+    const c = AU.ctx;
+    try {
+      for (let i = 0; i < 2; i++) {
+        const tt = t + i * 0.012;
+        const s = c.createBufferSource(); s.buffer = AU.noiseBuffer();
+        const f = c.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 1800; f.Q.value = 1.1;
+        const g = c.createGain();
+        g.gain.setValueAtTime(vol * (i ? 0.7 : 1), tt);
+        g.gain.exponentialRampToValueAtTime(0.001, tt + (i ? 0.11 : 0.03));
+        s.connect(f); f.connect(g); g.connect(this.out() || AU.seGain);
+        s.start(tt); s.stop(tt + 0.13);
+      }
+    } catch (e) { /* 音が出なくても対戦は続行 */ }
+  },
+  // 四つ打ちビート: バトルBGM再生中だけ、キック＋ハット＋クラップを重ねる
+  beatActive() {
+    return !!(AU.ctx && !AU.muted && AU.curKind === "battle" && typeof battle !== "undefined" &&
+      (battle.state === "fight" || battle.state === "launch" || battle.state === "finish") &&
+      document.visibilityState === "visible");
+  },
+  beatTick() {
+    if (!AU.ctx) return;
+    const spb = 60 / this.BPM;
+    if (!this.beatActive()) { this.beat.nextT = Math.max(this.beat.nextT, AU.ctx.currentTime + 0.05); return; }
+    if (this.beat.nextT < AU.ctx.currentTime) this.beat.nextT = AU.ctx.currentTime + 0.03;
+    while (this.beat.nextT < AU.ctx.currentTime + 0.14) {
+      this.scheduleBeat(this.beat.step, this.beat.nextT, spb);
+      this.beat.nextT += spb;
+      this.beat.step++;
+    }
+  },
+  scheduleBeat(step, t, spb) {
+    this.kickAt(t, 0.30);
+    this.pumpAt(t, spb);
+    this.beat.kicks++;
+    const delay = Math.max(0, (t - AU.ctx.currentTime) * 1000);
+    setTimeout(() => { PG37.pulse = 1; }, delay); // 背景パルスをキックに同期させる
+    this.hatAt(t + spb / 2, 0.05);
+    if (step % 4 === 2) this.clapAt(t, 0.10);
+  },
+  startBeat() {
+    if (this.beat.timer) return;
+    this.beat.timer = setInterval(() => { try { PG37.beatTick(); } catch (e) { /* ビートが止まっても対戦は続行 */ } }, 25);
+  },
+  // ヒット音のレイヤー: 低音（ドン）＋高音（カチン）。ピッチは毎回 ±10% ランダム、
+  // 高音はコンボ連動ライザーで半音ずつ上がる（最大1オクターブ）
+  hitLayer(tier) {
+    if (!AU.ctx || AU.muted) return;
+    const out = this.out(); if (!out) return;
+    const c = AU.ctx, t = c.currentTime;
+    const rnd = 0.9 + Math.random() * 0.2;
+    const ris = this.riserMul();
+    const vol = tier === "big" ? 0.30 : tier === "mid" ? 0.20 : 0.11;
+    try {
+      const lo = c.createOscillator(); lo.type = "sine";
+      lo.frequency.setValueAtTime(160 * rnd, t);
+      lo.frequency.exponentialRampToValueAtTime(48 * rnd, t + 0.13);
+      const lg = c.createGain();
+      lg.gain.setValueAtTime(vol, t);
+      lg.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      lo.connect(lg); lg.connect(out); lo.start(t); lo.stop(t + 0.18);
+      const hi = c.createOscillator(); hi.type = "triangle";
+      hi.frequency.value = 1318.5 * rnd * ris; // E6 を起点にライザーで上がる
+      const hg = c.createGain();
+      hg.gain.setValueAtTime(vol * 0.5, t);
+      hg.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+      hi.connect(hg); hg.connect(out); hi.start(t); hi.stop(t + 0.09);
+    } catch (e) { /* 音が出なくても対戦は続行 */ }
+  },
+  // 会心ドロップ: PG37 バスを一瞬（0.1秒）沈めてから低音ドロップ＋キラキラ高音
+  critDrop() {
+    if (!AU.ctx || AU.muted) return;
+    const now = performance.now();
+    if (now - this._critDropT < 350) return;
+    this._critDropT = now;
+    const out = this.out(); if (!out) return;
+    const c = AU.ctx, t = c.currentTime;
+    try {
+      const g = out.gain;
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(0.12, t);
+      g.setValueAtTime(0.12, t + 0.09);
+      g.linearRampToValueAtTime(1, t + 0.34);
+      const o = c.createOscillator(); o.type = "sine";
+      o.frequency.setValueAtTime(165, t + 0.10);
+      o.frequency.exponentialRampToValueAtTime(40, t + 0.48);
+      const og = c.createGain();
+      og.gain.setValueAtTime(0.0001, t + 0.10);
+      og.gain.exponentialRampToValueAtTime(0.5, t + 0.13);
+      og.gain.exponentialRampToValueAtTime(0.001, t + 0.52);
+      o.connect(og); og.connect(AU.seGain || AU.master);
+      o.start(t + 0.10); o.stop(t + 0.55);
+      [1760, 2217.46, 2637.02].forEach((f, i) => {
+        const oo = c.createOscillator(); oo.type = "sine"; oo.frequency.value = f;
+        const gg = c.createGain(); const tt = t + 0.12 + i * 0.055;
+        gg.gain.setValueAtTime(0.07, tt);
+        gg.gain.exponentialRampToValueAtTime(0.001, tt + 0.22);
+        oo.connect(gg); gg.connect(AU.seGain || AU.master);
+        oo.start(tt); oo.stop(tt + 0.25);
+      });
+    } catch (e) { /* 音が出なくても対戦は続行 */ }
+  },
+  // 発射音の音楽化: 強さで Aマイナーの音階を上がる短いピン（既存 whoosh に重ねる）
+  launchTone(i, v) {
+    if (!AU.ctx || AU.muted) return;
+    const out = this.out(); if (!out) return;
+    const c = AU.ctx, t = c.currentTime;
+    const sp = Math.hypot(v.vx || 0, v.vy || 0);
+    const step = Math.max(0, Math.min(PG37_SCALE.length - 1, Math.round(sp / 90)));
+    try {
+      const o = c.createOscillator(); o.type = "sine";
+      o.frequency.setValueAtTime(PG37_SCALE[step] * 0.5, t);
+      o.frequency.exponentialRampToValueAtTime(PG37_SCALE[step], t + 0.09);
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.10, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.30);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + 0.32);
+    } catch (e) { /* 音が出なくても対戦は続行 */ }
+  },
+  // 壁・バンパー反射音の音楽化: 観測ベースの短いピン（音階寄せ）。物理には触らない
+  wallTone(k) {
+    if (!AU.ctx || AU.muted) return;
+    const out = this.out(); if (!out) return;
+    const c = AU.ctx, t = c.currentTime;
+    const step = Math.max(0, Math.min(PG37_SCALE.length - 1, Math.round(k * 6)));
+    try {
+      const o = c.createOscillator(); o.type = "triangle";
+      o.frequency.value = PG37_SCALE[step];
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.055 + 0.05 * k, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + 0.11);
+    } catch (e) { /* 音が出なくても対戦は続行 */ }
+  },
+  // バースト決着: 画面フラッシュ＋ビネット＋カメラの押し込み（既存ズームの強化）と締めの音
+  burstFinale() {
+    if (typeof battle === "undefined") return;
+    battle.flash = Math.max(battle.flash, 0.85 * this.mul().flash);
+    battle.camPunch = Math.max(battle.camPunch, 0.06);
+    this.vig = 1;
+    // v37: 3D表示側へ強めのフラッシュを通知する（対象は敗者と勝者の両方。3Dでは敗者は
+    // 非表示になるため実際に見えるのは勝者側。素材の発光は PG3D.hitFX の粒子・リングとは
+    // 独立なので重なっても破綻しない。強さは演出設定 mul().flash と連動）
+    if (window.PG3D && PG3D.ok && PG3D.juiceHit && battle.tops) {
+      try {
+        const M = this.mul();
+        const w = battle.winner, l = (typeof w === "number" && w >= 0) ? 1 - w : -1;
+        if (typeof w === "number" && w >= 0 && battle.tops[w]) PG3D.juiceHit(w, { flash: Math.min(1, M.flash), squash: 0.4, angle: 0 });
+        if (l >= 0 && battle.tops[l]) PG3D.juiceHit(l, { flash: Math.min(1, M.flash), squash: 1, angle: 0 });
+      } catch (e) { /* 演出が失敗しても対戦は続行 */ }
+    }
+    if (typeof buzz === "function") buzz([40, 30, 50]);
+    if (!AU.ctx || AU.muted) return;
+    const t = AU.ctx.currentTime;
+    this.kickAt(t, 0.5);
+    const out = this.out(); if (!out) return;
+    const c = AU.ctx;
+    try {
+      const s = c.createBufferSource(); s.buffer = AU.noiseBuffer();
+      const f = c.createBiquadFilter(); f.type = "highpass"; f.frequency.value = 5800;
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.20, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+      s.connect(f); f.connect(g); g.connect(out);
+      s.start(t); s.stop(t + 0.6);
+    } catch (e) { /* 音が出なくても対戦は続行 */ }
+  },
+  // トラウマ式シェイクの見た目側: 滑らかなノイズ（コアの描画から呼ばれる）
+  smoothShake(amp) {
+    const t = performance.now() / 1000;
+    const nx = Math.sin(t * 121.3) * 0.55 + Math.sin(t * 271.7 + 1.7) * 0.30 + Math.sin(t * 433.9 + 4.1) * 0.15;
+    const ny = Math.sin(t * 141.9 + 2.3) * 0.55 + Math.sin(t * 297.3 + 0.6) * 0.30 + Math.sin(t * 389.1 + 3.2) * 0.15;
+    return { x: nx * amp * 0.5, y: ny * amp * 0.5 };
+  },
+  // ===== 毎フレームの演出更新（PG37 専用の rAF。物理には一切触らない） =====
+  frame(now) {
+    const dt = Math.min(0.05, this._lastFrame ? (now - this._lastFrame) / 1000 : 0.016);
+    this._lastFrame = now;
+    try { this.frameInner(dt); } catch (e) { /* 演出フレームが失敗しても対戦は続行 */ }
+    requestAnimationFrame(t => PG37.frame(t));
+  },
+  frameInner(dt) {
+    if (!this.beat.timer && typeof AU !== "undefined" && AU.ctx) this.startBeat();
+    if (typeof battle === "undefined" || !battle.tops) return;
+    const st = battle.state;
+    // 状態遷移の見張り: 決着の瞬間（バーストは専用フィナーレ、それ以外もビネットを軽く締める）
+    if (this._prevState === "fight" && st === "finish") {
+      if (battle.finishKind === "burst") this.burstFinale();
+      else this.vig = Math.max(this.vig, 0.45);
+    }
+    if (st === "fight" && this._prevState !== "fight" && this._prevState !== "finish") {
+      this.combo = { idx: -1, n: 0, at: 0 };
+      this.lastNear = false;
+    }
+    this._prevState = st;
+    const M = this.mul();
+    // トラウマ → battle.shake（trauma^2 で増幅、既存の揺れより大きい時だけ上書き）
+    if (this.trauma > 0.002) {
+      if (st === "fight" || st === "finish" || st === "launch") {
+        const amp = this.trauma * this.trauma * 16 * M.shake;
+        if (amp > (battle.shake || 0)) battle.shake = amp;
+      }
+      this.trauma *= Math.exp(-2.4 * dt);
+      if (this.trauma < 0.002) this.trauma = 0;
+    }
+    // コマのフラッシュ／スカッシュの減衰
+    for (const t of battle.tops) {
+      if (t._sq37) t._sq37 *= Math.exp(-9 * dt);
+      if (t._flash37) t._flash37 *= Math.exp(-10 * dt);
+    }
+    // 残像トレイル: 高速回転＋移動中のコマに属性色の薄い残像を引く
+    this._trailT += dt;
+    if (st === "fight" && this._trailT > 0.033) {
+      this._trailT = 0;
+      for (const t of battle.tops) {
+        if (t.out || t.burst || t.toppled) continue;
+        if (t.spin / t.spinMax > 0.55 && Math.hypot(t.vx, t.vy) > 110) {
+          const col = (typeof TYPE_INFO !== "undefined" && TYPE_INFO[t.type11]) ? TYPE_INFO[t.type11].color : "#cfd8ff";
+          battle.trails.push({ x: t.x, y: t.y, r: t.r * 0.92, life: 0.38, max: 0.38, color: col });
+        }
+      }
+    }
+    // 壁・バンパー反射の観測（速度の向きの反転を読むだけ）
+    if (st === "fight" && battle.tops.length === 2) {
+      const nowMs = performance.now();
+      battle.tops.forEach((t, i) => {
+        if (t.out || t.burst || t.toppled) { this._wallVr[i] = null; return; }
+        const dx = t.x - CX, dy = t.y - CY, d = Math.hypot(dx, dy) || 1;
+        const vr = (dx * t.vx + dy * t.vy) / d;
+        const prev = this._wallVr[i];
+        if (prev != null && prev > 130 && vr < -30 && d > STADIUM_R * 0.72 && nowMs - this._wallT > 130) {
+          this._wallT = nowMs;
+          this.wallTone(Math.min(1, Math.abs(prev) / 500));
+        }
+        this._wallVr[i] = vr;
+      });
+    }
+    // 「あと少し」ゲージ脈動: 回転が閾値（25%）以下になった側のゲージが脈打つ
+    for (let i = 0; i < 2; i++) {
+      const fill = document.getElementById("gauge" + (i + 1));
+      if (!fill || !fill.closest) continue;
+      const box = fill.closest(".gauge");
+      if (!box) continue;
+      const t = battle.tops[i];
+      const near = st === "fight" && t && !t.out && !t.burst && !t.toppled && (t.spin / t.spinMax) <= 0.25;
+      if (box.classList.contains("pg37-near") !== !!near) box.classList.toggle("pg37-near", !!near);
+      this.gaugeNear[i] = !!near;
+    }
+    // ビート連動パルス: 背景（スタジアム全体）の明るさ・鮮やかさが脈動する。
+    // 会心直後は色味を暖色寄りに強める
+    this.pulse *= Math.exp(-7 * dt);
+    if (this.critGlowT > 0) this.critGlowT -= dt;
+    const box = document.getElementById("stadium-box");
+    if (box) {
+      // フィルタ文字列が前フレームと同じなら書き直さない（再描画コストの節約）
+      let fs = "";
+      if ((st === "fight" || st === "finish" || st === "launch") && this.pulse > 0.02) {
+        const warm = this.critGlowT > 0 ? 1 : 0;
+        fs = "brightness(" + (1 + 0.055 * this.pulse * M.pulse).toFixed(3) +
+          ") saturate(" + (1 + (0.10 + 0.12 * warm) * this.pulse * M.pulse).toFixed(3) + ")";
+      }
+      if (fs !== this._lastFilter) { this._lastFilter = fs; box.style.filter = fs; }
+    }
+    const glo = document.getElementById("pg37-glow");
+    if (glo) {
+      const go = String(Math.max(0, this.pulse * (this.critGlowT > 0 ? 0.55 : 0.16) * M.pulse).toFixed(2));
+      if (go !== this._lastGlow) { this._lastGlow = go; glo.style.opacity = go; }
+    }
+    // ビネット: バーストで締まって、ふわっと戻る
+    this.vig *= Math.exp(-2.0 * dt);
+    const vig = document.getElementById("pg37-vig");
+    if (vig) {
+      const vo = String((this.vig * 0.92).toFixed(2));
+      if (vo !== this._lastVig) { this._lastVig = vo; vig.style.opacity = vo; }
+    }
+  },
+  // ===== 僅差負けの結果画面（PG35.afterBattle の後ろで呼ばれる） =====
+  afterBattle(winnerIdx) {
+    const mode = battle.mode || "normal";
+    const isNet = mode === "net" && PG33.net.active;
+    const myIdx = battle.myIdx || 0;
+    const won = isNet ? winnerIdx === myIdx : (mode === "normal" ? null : winnerIdx === 0);
+    this.lastNear = false;
+    if (won !== false) return;
+    const wt = battle.tops[winnerIdx];
+    if (!wt || !wt.spinMax) return;
+    // 僅差の目安: 勝った側の回転も残りわずか（28%以下）だった
+    if (Math.max(0, wt.spin / wt.spinMax) > 0.28) return;
+    this.lastNear = true;
+    this.nearCount++;
+    const res = document.getElementById("result");
+    if (res) {
+      const div = document.createElement("div");
+      div.className = "pg37-near-note";
+      div.id = "pg37-near-note";
+      div.innerHTML = "🔥 <b>あと少しだった！</b> 勝った側の回転も残りわずかだった。言葉を1つ変えるだけで届く距離だよ";
+      res.appendChild(div);
+    }
+    const rb = document.getElementById("btn-revenge");
+    if (rb) rb.classList.add("pg37-hot");
+  },
+  // ===== 演出の強さ設定（コレクション画面の節） =====
+  buildFxSection(sec) {
+    sec.innerHTML = "<div class='bgm-sec-cap'>✨ 演出の強さ（脳汁）</div>" +
+      "<div class='bgm-note'>画面の揺れ・光・音の重ね具合を変えます。対戦の強さや勝敗には影響しません。</div>" +
+      "<div class='pg37-fx-btns'>" +
+      [["calm", "おさえめ"], ["normal", "ふつう"], ["strong", "つよめ"]].map(([v, label]) =>
+        "<button type='button' class='pg37-fx-btn" + (this.store.fxLevel === v ? " active" : "") + "' data-fx='" + v + "'>" + label + "</button>").join("") +
+      "</div>";
+    sec.querySelectorAll("[data-fx]").forEach(btn => btn.addEventListener("click", () => {
+      PG37.store.fxLevel = btn.dataset.fx;
+      PG37.save();
+      try { AU.playSE("decision"); } catch (e) { /* 音が出なくても続行 */ }
+      PG37.buildFxSection(sec);
+    }));
+  }
+};
+window.PG37 = PG37;
+
+// v37 の見た目（節・ゲージ脈動・リベンジ強調・専用表示・ビネット／グロー）
+(function () {
+  if (!document.getElementById("pg37-style")) {
+    const st = document.createElement("style");
+    st.id = "pg37-style";
+    st.textContent =
+      ".pg37-fx-btns{display:flex;gap:8px;margin:10px 0}" +
+      ".pg37-fx-btn{flex:1;min-height:44px;border-radius:10px;border:2px solid #34558b;background:#16233c;color:#cfe2ff;font-size:14.5px;font-weight:700;cursor:pointer}" +
+      ".pg37-fx-btn.active{background:#34558b;color:#fff;border-color:#7fb0ff}" +
+      ".pg37-fx-btn:active{transform:scale(.98)}" +
+      ".gauge.pg37-near .bar{animation:pg37-gauge-pulse .46s ease-in-out infinite}" +
+      ".gauge.pg37-near .label{color:#ffd76a}" +
+      "@keyframes pg37-gauge-pulse{0%,100%{filter:brightness(1)}50%{filter:brightness(2.1)}}" +
+      ".pg37-near-note{margin-top:12px;background:#2b1a08;border:1px solid #ffb340;color:#ffe9c9;border-radius:10px;padding:10px 12px;font-size:13.5px;line-height:1.7}" +
+      ".pg37-near-note b{color:#ffb340}" +
+      "#btn-revenge.pg37-hot{animation:pg37-rev .7s ease-in-out infinite;border-color:#ffd76a}" +
+      "@keyframes pg37-rev{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}" +
+      "#pg37-vig{position:absolute;inset:0;border-radius:16px;pointer-events:none;opacity:0;z-index:4;background:radial-gradient(ellipse at center, rgba(0,0,0,0) 52%, rgba(2,4,12,.62) 100%)}" +
+      "#pg37-glow{position:absolute;inset:0;border-radius:16px;pointer-events:none;opacity:0;z-index:4;box-shadow:inset 0 0 90px rgba(255,183,64,.55)}";
+    document.head.appendChild(st);
+  }
+  const box = document.getElementById("stadium-box");
+  if (box && !document.getElementById("pg37-vig")) {
+    const vig = document.createElement("div"); vig.id = "pg37-vig"; box.appendChild(vig);
+    const glo = document.createElement("div"); glo.id = "pg37-glow"; box.appendChild(glo);
+  }
+})();
+
+// コレクション画面（🎵 BGM・ごほうび）に演出の強さ節を追加する（PG36 と同じ流儀）
+(function () {
+  const oRC = PG33.renderCollections.bind(PG33);
+  PG33.renderCollections = function () {
+    oRC();
+    const panel = document.getElementById("bgm-panel");
+    if (!panel) return;
+    let sec = document.getElementById("pg37-fx-sec");
+    if (!sec) {
+      sec = document.createElement("div");
+      sec.id = "pg37-fx-sec";
+      panel.appendChild(sec);
+    }
+    PG37.buildFxSection(sec);
+  };
+})();
+
+// リベンジ導線の後ろに僅差負け表示を足す（PG35.afterBattle のラップ）
+const __pg37OrigAB = PG35.afterBattle.bind(PG35);
+PG35.afterBattle = function (w) {
+  const r = __pg37OrigAB(w);
+  try { PG37.afterBattle(w); } catch (e) { /* 演出の追加が失敗しても結果表示は守る */ }
+  return r;
+};
+
+// 発射のたびに音階寄せのピンを重ねる（PG33.onLaunchTop のラップ）
+if (typeof PG33.onLaunchTop === "function") {
+  const __pg37OrigLT = PG33.onLaunchTop.bind(PG33);
+  PG33.onLaunchTop = function (i, v) {
+    const r = __pg37OrigLT(i, v);
+    try { PG37.launchTone(i, v); } catch (e) { /* 音が出なくても対戦は続行 */ }
+    return r;
+  };
+}
+
+// 演出フレームの開始
+requestAnimationFrame(t => PG37.frame(t));
+
+// 検証用フック（v37）
+window.__pg37 = {
+  version: "v37",
+  store: () => JSON.parse(JSON.stringify(PG37.store)),
+  setLevel: lv => { PG37.store.fxLevel = lv; PG37.save(); },
+  mul: () => PG37.mul(),
+  tiers: () => JSON.parse(JSON.stringify(PG37.TIERS)),
+  tierOf: (dmg, dmgScale, crit) => PG37.tierOf({ dmg, dmgScale: dmgScale == null ? 1 : dmgScale }, !!crit),
+  trauma: () => PG37.trauma,
+  combo: () => Object.assign({}, PG37.combo),
+  riserMul: () => PG37.riserMul(),
+  hitCount: () => PG37.hitCount,
+  kicks: () => PG37.beat.kicks,
+  beatActive: () => PG37.beatActive(),
+  lastHit: () => PG37.lastHit,
+  lastNear: () => PG37.lastNear,
+  nearNote: () => !!document.getElementById("pg37-near-note"),
+  gaugeNear: () => PG37.gaugeNear.slice(),
+  fxSection: () => !!document.getElementById("pg37-fx-sec"),
+  vig: () => PG37.vig,
+  pulse: () => PG37.pulse,
+  duck: () => PG37._duck ? Math.round(PG37._duck.gain.value * 100) / 100 : null,
+  simHit: (dmg, crit) => {
+    if (crit && typeof battle !== "undefined") (battle.critLog = battle.critLog || []).push({ idx: 0, t: battle.t });
+    PG37.onHit({ x: 360, y: 360, dmg, impact: 200, dmgScale: 1, atkIdx: 0, defIdx: 1, nx: 1, ny: 0 });
+    return PG37.lastHit;
+  },
+  simBurst: () => PG37.burstFinale()
 };
 </script>
 </body>
