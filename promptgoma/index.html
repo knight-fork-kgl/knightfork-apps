@@ -7757,6 +7757,11 @@ function drawTop(t) {
     const sqA = t._sqA37 || 0, sqK = Math.min(1, t._sq37) * 0.15;
     ctx.rotate(sqA); ctx.scale(1 - sqK, 1 + sqK); ctx.rotate(-sqA);
   }
+  // v38: 発射チャージ中の膨らみ（PG38 が t._grow38 を立てる。描画のみ・均一拡大）
+  if ((t._grow38 || 0) > 0.01 && !t.toppled) {
+    const gk38 = 1 + 0.30 * Math.min(1, t._grow38);
+    ctx.scale(gk38, gk38);
+  }
   const mat = (t.s.shape.material && t.s.shape.material.mat) || MATERIALS.normal;
   const spinRatio = clamp(t.spin / t.spinMax, 0, 1);
   const airborne = t.air > 0;
@@ -16345,13 +16350,14 @@ const PG37_SCALE = [220.00, 261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 659.
 const PG37 = {
   store: pg37Load(),
   save() { try { localStorage.setItem(PG37_KEY, JSON.stringify(this.store)); } catch (e) { /* 保存できない環境では今回だけ有効 */ } },
-  // 演出ティア定義（仕様: 粒子 小4／中12／大30、ヒットストップ 通常40ms／強70ms／会心120ms）
+  // 演出ティア定義（v38 で底上げ: 粒子 小8／中20／大50、ヒットストップ 小40ms／中90ms／大140ms／会心120ms、
+  // トラウマは v37 の約1.5倍。「ふつう」の水準自体を引き上げた）
   TIERS: {
     graze: { parts: 0,  trauma: 0,    hitstop: 0 },
-    small: { parts: 4,  trauma: 0.12, hitstop: 0.04 },
-    mid:   { parts: 12, trauma: 0.30, hitstop: 0.07 },
-    big:   { parts: 30, trauma: 0.50, hitstop: 0.07 },
-    crit:  { parts: 10, trauma: 0.65, hitstop: 0.12 }
+    small: { parts: 8,  trauma: 0.18, hitstop: 0.04 },
+    mid:   { parts: 20, trauma: 0.45, hitstop: 0.09 },
+    big:   { parts: 50, trauma: 0.75, hitstop: 0.14 },
+    crit:  { parts: 20, trauma: 0.95, hitstop: 0.12 }
   },
   BPM: 142, // バトルBGM「疾走バトル」の設計テンポ（bgm-design.md）
   trauma: 0, pulse: 0, vig: 0, critGlowT: 0,
@@ -16464,7 +16470,7 @@ const PG37 = {
     try {
       const g = d.gain;
       g.cancelScheduledValues(t);
-      g.setValueAtTime(0.45, t);
+      g.setValueAtTime(0.30, t); // v38: ポンピングを深く（0.45→0.30）
       g.linearRampToValueAtTime(1, t + spb * 0.62);
     } catch (e) { /* 音が出なくても対戦は続行 */ }
   },
@@ -16515,13 +16521,13 @@ const PG37 = {
     }
   },
   scheduleBeat(step, t, spb) {
-    this.kickAt(t, 0.30);
+    this.kickAt(t, 0.52); // v38: キックを前面へ（0.30→0.52）
     this.pumpAt(t, spb);
     this.beat.kicks++;
     const delay = Math.max(0, (t - AU.ctx.currentTime) * 1000);
     setTimeout(() => { PG37.pulse = 1; }, delay); // 背景パルスをキックに同期させる
-    this.hatAt(t + spb / 2, 0.05);
-    if (step % 4 === 2) this.clapAt(t, 0.10);
+    this.hatAt(t + spb / 2, 0.10); // v38: ハットも増量（0.05→0.10）
+    if (step % 4 === 2) this.clapAt(t, 0.18); // v38: クラップも増量（0.10→0.18）
   },
   startBeat() {
     if (this.beat.timer) return;
@@ -16535,7 +16541,7 @@ const PG37 = {
     const c = AU.ctx, t = c.currentTime;
     const rnd = 0.9 + Math.random() * 0.2;
     const ris = this.riserMul();
-    const vol = tier === "big" ? 0.30 : tier === "mid" ? 0.20 : 0.11;
+    const vol = tier === "big" ? 0.44 : tier === "mid" ? 0.31 : 0.18; // v38: ヒット音を前面へ（0.30/0.20/0.11 から増量）
     try {
       const lo = c.createOscillator(); lo.type = "sine";
       lo.frequency.setValueAtTime(160 * rnd, t);
@@ -16571,14 +16577,14 @@ const PG37 = {
       o.frequency.exponentialRampToValueAtTime(40, t + 0.48);
       const og = c.createGain();
       og.gain.setValueAtTime(0.0001, t + 0.10);
-      og.gain.exponentialRampToValueAtTime(0.5, t + 0.13);
+      og.gain.exponentialRampToValueAtTime(0.68, t + 0.13); // v38: ドロップを厚く（0.5→0.68）
       og.gain.exponentialRampToValueAtTime(0.001, t + 0.52);
       o.connect(og); og.connect(AU.seGain || AU.master);
       o.start(t + 0.10); o.stop(t + 0.55);
       [1760, 2217.46, 2637.02].forEach((f, i) => {
         const oo = c.createOscillator(); oo.type = "sine"; oo.frequency.value = f;
         const gg = c.createGain(); const tt = t + 0.12 + i * 0.055;
-        gg.gain.setValueAtTime(0.07, tt);
+        gg.gain.setValueAtTime(0.10, tt); // v38: 高音アルペジオも増量（0.07→0.10）
         gg.gain.exponentialRampToValueAtTime(0.001, tt + 0.22);
         oo.connect(gg); gg.connect(AU.seGain || AU.master);
         oo.start(tt); oo.stop(tt + 0.25);
@@ -16638,14 +16644,14 @@ const PG37 = {
     if (typeof buzz === "function") buzz([40, 30, 50]);
     if (!AU.ctx || AU.muted) return;
     const t = AU.ctx.currentTime;
-    this.kickAt(t, 0.5);
+    this.kickAt(t, 0.62); // v38: 決着キックを厚く（0.5→0.62）
     const out = this.out(); if (!out) return;
     const c = AU.ctx;
     try {
       const s = c.createBufferSource(); s.buffer = AU.noiseBuffer();
       const f = c.createBiquadFilter(); f.type = "highpass"; f.frequency.value = 5800;
       const g = c.createGain();
-      g.gain.setValueAtTime(0.20, t);
+      g.gain.setValueAtTime(0.30, t); // v38: シンバルも厚く（0.20→0.30）
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
       s.connect(f); f.connect(g); g.connect(out);
       s.start(t); s.stop(t + 0.6);
@@ -16897,6 +16903,336 @@ window.__pg37 = {
     return PG37.lastHit;
   },
   simBurst: () => PG37.burstFinale()
+};
+
+// ============================================================
+// v38: 「ドパ増し」— v37 のジュースを「体感できる水準」まで底上げする
+//  - v37 へのフィードバック「どこが変わったか分からない」を受け、演出量を
+//    既定で大きくした（ティア数値と音量は PG37 側の定義を v38 で調整済み）
+//  - 追加: 発射チャージ演出（引くほど光って膨らむ＋離した瞬間のドンッ）／
+//    会心カットイン（上部の大きな帯表示）／バースト決着の大型化（白→色
+//    フラッシュ・紙吹雪増量・ズーム強化・決着音の厚み）／ビートの可視化
+//    強化（四つ打ちの拍でフィールドの縁が属性色に光る）
+//  - 白フラッシュの底上げ: PG38 が自前の包絡（_flash38、減衰 exp(-7dt)）を
+//    持ち、毎フレーム _flash37 へ max で重ねる（長く・明るく。最大約120ms
+//    を強く感じる長さにした）
+//  - 大原則は v37 と同じ: 演出は見た目と音だけ。物理・ダメージ・勝敗・
+//    乱数の消費順には一切触らない。PG37 の関数をラップして後段でのみ足す
+// ============================================================
+const PG38 = {
+  // 白フラッシュのピーク（ティア別。v37 の 0.4/0.6/0.8/0.95 から底上げ）
+  FLASH38: { small: 0.55, mid: 0.8, big: 1.0, crit: 1.0 },
+  critinCount: 0, critinShown: false, _critinAt: 0, _critinTimer: null,
+  burstCount: 0, _bfTimers: [],
+  chargePower: 0, chargeActive: false, _chargeIdx: -1, _chargeStr: "",
+  edgeOpacity: 0, _edgeCol: "#ffd76a", _edgeColSet: false, _lastEdgeOp: null, _lastEdgeCol: null,
+  lastLaunch: null,
+  typeColor(t) {
+    return (t && typeof TYPE_INFO !== "undefined" && TYPE_INFO[t.type11]) ? TYPE_INFO[t.type11].color : "#ffd76a";
+  },
+  // ===== ヒットの後段（PG37.onHit のラップから呼ばれる） =====
+  afterHit(h) {
+    if (typeof battle === "undefined" || !battle.tops) return;
+    const lh = PG37.lastHit;
+    if (!lh || lh.tier === "graze") return;
+    const M = PG37.mul();
+    const def = battle.tops[h.defIdx], atk = battle.tops[h.atkIdx];
+    // 大ヒットのヒットストップ 140ms: PG37 は small/mid しか保証しないため big はここで足す
+    // （既存 battle.hitstop への Math.max のみ＝二重の停止機構は作らない）
+    if (lh.tier === "big") battle.hitstop = Math.max(battle.hitstop, PG37.TIERS.big.hitstop * M.hitstop);
+    // 白フラッシュの包絡（ピーク底上げ＋減衰を緩めた _flash38 を立てる）
+    if (def) {
+      def._flash38 = Math.min(1, (this.FLASH38[lh.tier] || 0.5) * M.flash);
+      // 3D 側へも底上げした値を通知する（PG37 の通知より大きい時だけ効く＝max 取り）
+      if (window.PG3D && PG3D.ok && PG3D.juiceHit) {
+        try { PG3D.juiceHit(h.defIdx, { flash: def._flash38, squash: def._sq37 || 0, angle: def._sqA37 || 0 }); } catch (e) { /* 演出が失敗しても対戦は続行 */ }
+      }
+    }
+    if (atk) { this._edgeCol = this.typeColor(atk); this._edgeColSet = true; }
+    if (lh.crit) this.showCritin();
+  },
+  // ===== 会心カットイン: 画面上部に大きな帯「会心の一撃！」を約0.6秒 =====
+  showCritin() {
+    const now = performance.now();
+    if (now - this._critinAt < 900) return; // 連続会心でも帯が重ならないよう間引く
+    this._critinAt = now;
+    this.critinCount++;
+    if (typeof battle !== "undefined") battle.flash = Math.max(battle.flash, 0.7 * PG37.mul().flash); // 大フラッシュをカットインと同期
+    const el = document.getElementById("pg38-critin");
+    if (!el) return;
+    el.classList.remove("show");
+    void el.offsetWidth; // アニメーションを最初から再生させる
+    el.classList.add("show");
+    this.critinShown = true;
+    if (this._critinTimer) clearTimeout(this._critinTimer);
+    this._critinTimer = setTimeout(() => { PG38.critinShown = false; const e2 = document.getElementById("pg38-critin"); if (e2) e2.classList.remove("show"); }, 620);
+  },
+  // ===== バースト決着の大型化（PG37.burstFinale のラップから呼ばれる） =====
+  burstBoost() {
+    if (typeof battle === "undefined" || !battle.tops) return;
+    this.burstCount++;
+    const M = PG37.mul();
+    battle.flash = 1; // まず画面全体の白フラッシュ
+    battle.camPunch = Math.max(battle.camPunch, 0.16); // カメラの押し込みを v37 の 0.06 から強化
+    const w = (typeof battle.winner === "number" && battle.winner >= 0) ? battle.tops[battle.winner] : null;
+    const col = w ? this.typeColor(w) : "#ffd76a";
+    // 白 → 勝者の属性色へ移る色フラッシュ（DOM オーバーレイで段階を踏む）
+    const el = document.getElementById("pg38-bflash");
+    if (el) {
+      this._bfTimers.forEach(clearTimeout); this._bfTimers = [];
+      el.style.transition = "none";
+      el.style.background = "#ffffff";
+      el.style.opacity = String(Math.min(1, 0.85 * M.flash));
+      this._bfTimers.push(setTimeout(() => { el.style.background = col; el.style.opacity = String(Math.min(1, 0.55 * M.flash)); }, 110));
+      this._bfTimers.push(setTimeout(() => { el.style.transition = "opacity .6s ease-out"; el.style.opacity = "0"; }, 190));
+    }
+    // 紙吹雪の増量（本体は勝者位置から2回出すので、追加で2回分を重ねる）
+    if (w && typeof spawnConfetti === "function") {
+      try { spawnConfetti(w); setTimeout(() => { try { spawnConfetti(w); } catch (e) { /* 紙吹雪が出なくても続行 */ } }, 260); } catch (e) { /* 紙吹雪が出なくても続行 */ }
+    }
+    // 決着音の厚み: 強いキック＋太いシンバル＋低いブームを重ねる
+    if (typeof AU !== "undefined" && AU.ctx && !AU.muted) {
+      const t = AU.ctx.currentTime;
+      PG37.kickAt(t, 0.72);
+      const out = PG37.out(); if (!out) return;
+      const c = AU.ctx;
+      try {
+        const s = c.createBufferSource(); s.buffer = AU.noiseBuffer();
+        const f = c.createBiquadFilter(); f.type = "highpass"; f.frequency.value = 5200;
+        const g = c.createGain();
+        g.gain.setValueAtTime(0.34, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+        s.connect(f); f.connect(g); g.connect(out);
+        s.start(t); s.stop(t + 0.75);
+        const o = c.createOscillator(); o.type = "sine";
+        o.frequency.setValueAtTime(96, t);
+        o.frequency.exponentialRampToValueAtTime(34, t + 0.42);
+        const og = c.createGain();
+        og.gain.setValueAtTime(0.5, t);
+        og.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+        o.connect(og); og.connect(out);
+        o.start(t); o.stop(t + 0.55);
+      } catch (e) { /* 音が出なくても対戦は続行 */ }
+    }
+  },
+  // ===== 発射の瞬間（PG33.onLaunchTop のラップから呼ばれる） =====
+  launchBurst(i, v) {
+    if (typeof battle === "undefined" || !battle.tops || !v) return;
+    const t = battle.tops[i];
+    if (!t) return;
+    let power = (typeof v.power === "number") ? v.power : Math.min(1, Math.hypot(v.vx || 0, v.vy || 0) / (SLING_MAX_PULL * SLING_SCALE));
+    power = Math.max(0, Math.min(1, power));
+    const col = this.typeColor(t);
+    if (battle.rings) {
+      battle.rings.push({ x: t.x, y: t.y, r: 14, life: 0.42, max: 0.42, strong: true, color: col });
+      battle.rings.push({ x: t.x, y: t.y, r: 9, life: 0.3, max: 0.3, strong: true, color: "#ffffff" });
+    }
+    if (typeof spawnSparks === "function") {
+      spawnSparks(t.x, t.y, Math.round(8 + 22 * power), col, power > 0.55);
+      spawnSparks(t.x, t.y, Math.round(4 + 10 * power), "#ffffff", power > 0.55);
+    }
+    this.thump(power);
+    t._grow38 = 0;
+    this.lastLaunch = { idx: i, power: Math.round(power * 1000) / 1000, at: performance.now() };
+  },
+  // 発射の低い「ドンッ」（キック系のサイン落下＋ノイズの胴鳴り）
+  thump(power) {
+    if (typeof AU === "undefined" || !AU.ctx || AU.muted) return;
+    const out = PG37.out(); if (!out) return;
+    const c = AU.ctx, t = c.currentTime;
+    try {
+      const o = c.createOscillator(); o.type = "sine";
+      o.frequency.setValueAtTime(132, t);
+      o.frequency.exponentialRampToValueAtTime(42, t + 0.16);
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.22 + 0.5 * power, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+      o.connect(g); g.connect(out);
+      o.start(t); o.stop(t + 0.32);
+      const s = c.createBufferSource(); s.buffer = AU.noiseBuffer();
+      const f = c.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 420;
+      const ng = c.createGain();
+      ng.gain.setValueAtTime(0.14 * power, t);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+      s.connect(f); f.connect(ng); ng.connect(out);
+      s.start(t); s.stop(t + 0.14);
+    } catch (e) { /* 音が出なくても対戦は続行 */ }
+  },
+  // ===== 毎フレームの演出更新（PG38 専用の rAF。物理には一切触らない） =====
+  frame(now) {
+    const dt = Math.min(0.05, this._lastFrame ? (now - this._lastFrame) / 1000 : 0.016);
+    this._lastFrame = now;
+    try { this.frameInner(dt); } catch (e) { /* 演出フレームが失敗しても対戦は続行 */ }
+    requestAnimationFrame(t => PG38.frame(t));
+  },
+  frameInner(dt) {
+    if (typeof battle === "undefined" || !battle.tops) return;
+    const M = PG37.mul();
+    // 白フラッシュの包絡: _flash38 を自前の緩い減衰で回し、_flash37 へ max で重ねる
+    for (const t of battle.tops) {
+      if (t._flash38) {
+        t._flash38 *= Math.exp(-7 * dt);
+        if (t._flash38 < 0.02) t._flash38 = 0;
+        else if (t._flash38 > (t._flash37 || 0)) t._flash37 = t._flash38;
+      }
+    }
+    this.chargeTick(M);
+    this.edgeTick(M);
+  },
+  // 発射チャージ: 引く量に応じて自分のコマが属性色に光って膨らむ
+  chargeTick(M) {
+    const L = (battle.state === "launch") ? battle.launch : null;
+    let power = 0, idx = -1;
+    if (L && battle.tops && battle.tops.length) {
+      const mi = battle.myIdx || 0;
+      if (!L.launched[mi]) {
+        const d = L.drag || L.aimDrag;
+        if (d) {
+          const v = (typeof slingVelocity === "function") ? slingVelocity(d.dx, d.dy) : null;
+          power = v ? v.power : Math.min(1, Math.hypot(d.dx, d.dy) / SLING_MAX_PULL);
+          if (power > 0.02) idx = mi;
+        }
+      }
+    }
+    this.chargePower = power;
+    this.chargeActive = idx >= 0;
+    const t = idx >= 0 ? battle.tops[idx] : null;
+    battle.tops.forEach((tp, i) => {
+      const on = this.chargeActive && i === idx;
+      tp._grow38 = on ? power : 0; // 2D の膨らみ（drawTop の v38 フック）
+      if (window.PG3D && PG3D.ok) {
+        if (on) tp.growPulse = Math.max(tp.growPulse || 0, 0.55 + 0.55 * power); // 3D の膨らみ（既存の growPulse 機構）
+        else if (i === this._chargeIdx) tp.growPulse = 0;
+      }
+    });
+    this._chargeIdx = idx;
+    // 属性色のグロー（DOM。2D/3D どちらの表示でもコマの位置に重なる）
+    const el = document.getElementById("pg38-charge");
+    if (el) {
+      if (this.chargeActive && t) {
+        const col = this.typeColor(t);
+        const q = Math.round(power * 20) / 20; // 書き換え頻度を抑えるため量子化
+        const key = q + "|" + col + "|" + Math.round(t.x) + "," + Math.round(t.y);
+        if (key !== this._chargeStr) {
+          this._chargeStr = key;
+          const sizePct = (2 * t.r * (1.2 + 0.6 * q) / 720 * 100).toFixed(1);
+          el.style.left = ((t.x + (t.ox || 0)) / 720 * 100).toFixed(1) + "%";
+          el.style.top = ((t.y + (t.oy || 0)) / 720 * 100).toFixed(1) + "%";
+          el.style.width = sizePct + "%";
+          el.style.height = sizePct + "%";
+          el.style.background = "radial-gradient(circle, " + col + "d9 0%, " + col + "59 45%, rgba(0,0,0,0) 70%)";
+        }
+        el.style.opacity = String(Math.min(0.92, (0.3 + 0.62 * power) * M.flash * (1 + 0.07 * Math.sin(performance.now() / 85))));
+      } else if (el.style.opacity !== "0") {
+        el.style.opacity = "0";
+        this._chargeStr = "";
+      }
+    }
+  },
+  // ビートの可視化: 四つ打ちの拍（PG37.pulse）でフィールドの縁が属性色に光る。
+  // 会心直後と決着間際（ゲージ脈動中）は強める
+  edgeTick(M) {
+    const el = document.getElementById("pg38-edge");
+    if (!el) return;
+    if (!this._edgeColSet && battle.tops && battle.tops[battle.myIdx || 0]) {
+      this._edgeCol = this.typeColor(battle.tops[battle.myIdx || 0]);
+    }
+    const st = battle.state;
+    let op = 0;
+    if (st === "fight" || st === "launch" || st === "finish") {
+      const near = PG37.gaugeNear[0] || PG37.gaugeNear[1];
+      const crit = PG37.critGlowT > 0;
+      const base = crit ? 0.95 : near ? 0.78 : 0.52;
+      op = Math.min(1, PG37.pulse * base * M.pulse);
+      if (near && op < 0.24) op = 0.24 + 0.07 * Math.sin(performance.now() / 160); // 決着間際は拍の合間も薄く光り続ける
+    }
+    this.edgeOpacity = op;
+    const opS = op.toFixed(2);
+    if (opS !== this._lastEdgeOp) { this._lastEdgeOp = opS; el.style.opacity = opS; }
+    if (this._edgeCol !== this._lastEdgeCol) {
+      this._lastEdgeCol = this._edgeCol;
+      el.style.borderColor = this._edgeCol;
+      el.style.boxShadow = "inset 0 0 46px " + this._edgeCol + ", inset 0 0 12px " + this._edgeCol;
+    }
+  }
+};
+window.PG38 = PG38;
+
+// PG37.onHit の後段に底上げ（大ヒットストップ・フラッシュ包絡・カットイン）を足す
+(function () {
+  const orig = PG37.onHit.bind(PG37);
+  PG37.onHit = function (h) {
+    const before = PG37.hitCount;
+    orig(h);
+    if (PG37.hitCount !== before) { try { PG38.afterHit(h); } catch (e) { /* 演出が失敗しても対戦は続行 */ } }
+  };
+})();
+
+// PG37.burstFinale の後段に決着の大型化を足す
+(function () {
+  const orig = PG37.burstFinale.bind(PG37);
+  PG37.burstFinale = function () {
+    orig();
+    try { PG38.burstBoost(); } catch (e) { /* 演出が失敗しても対戦は続行 */ }
+  };
+})();
+
+// 発射のたびにリング＋粒子＋低いドンッを足す（PG37 の音階ピンより外側のラップ）
+if (typeof PG33.onLaunchTop === "function") {
+  const __pg38OrigLT = PG33.onLaunchTop;
+  PG33.onLaunchTop = function (i, v) {
+    const r = __pg38OrigLT(i, v);
+    try { PG38.launchBurst(i, v); } catch (e) { /* 演出が失敗しても対戦は続行 */ }
+    return r;
+  };
+}
+
+// v38 の見た目（チャージグロー／縁グロー／色フラッシュ／会心カットイン）
+(function () {
+  if (!document.getElementById("pg38-style")) {
+    const st = document.createElement("style");
+    st.id = "pg38-style";
+    st.textContent =
+      "#pg38-charge{position:absolute;border-radius:50%;pointer-events:none;opacity:0;z-index:3;transform:translate(-50%,-50%)}" +
+      "#pg38-edge{position:absolute;inset:0;border-radius:16px;pointer-events:none;opacity:0;z-index:4;border:3px solid #ffd76a;box-shadow:inset 0 0 46px #ffd76a}" +
+      "#pg38-bflash{position:absolute;inset:0;border-radius:16px;pointer-events:none;opacity:0;z-index:4;background:#ffffff}" +
+      "#pg38-critin{position:absolute;left:0;right:0;top:9%;z-index:6;pointer-events:none;text-align:center;opacity:0}" +
+      "#pg38-critin .band{background:linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(24,10,0,.88) 16%, rgba(96,48,0,.96) 50%, rgba(24,10,0,.88) 84%, rgba(0,0,0,0) 100%);border-top:3px solid #ffd76a;border-bottom:3px solid #ffd76a;padding:12px 0}" +
+      "#pg38-critin .txt{font-weight:900;font-size:clamp(30px,9vw,54px);letter-spacing:.1em;color:#ffd76a;text-shadow:0 0 18px rgba(255,160,32,.85),0 3px 0 rgba(90,40,0,.9),0 0 3px #fff3c4}" +
+      "#pg38-critin.show{animation:pg38-critin-in .62s ease-out forwards}" +
+      "@keyframes pg38-critin-in{0%{opacity:0;transform:scale(1.7)}16%{opacity:1;transform:scale(1)}72%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.97)}}";
+    document.head.appendChild(st);
+  }
+  const box = document.getElementById("stadium-box");
+  if (box) {
+    if (!document.getElementById("pg38-charge")) { const d = document.createElement("div"); d.id = "pg38-charge"; box.appendChild(d); }
+    if (!document.getElementById("pg38-edge")) { const d = document.createElement("div"); d.id = "pg38-edge"; box.appendChild(d); }
+    if (!document.getElementById("pg38-bflash")) { const d = document.createElement("div"); d.id = "pg38-bflash"; box.appendChild(d); }
+    if (!document.getElementById("pg38-critin")) {
+      const d = document.createElement("div"); d.id = "pg38-critin";
+      d.innerHTML = "<div class='band'><span class='txt'>会心の一撃！</span></div>";
+      box.appendChild(d);
+    }
+  }
+})();
+
+// 演出フレームの開始
+requestAnimationFrame(t => PG38.frame(t));
+
+// 検証用フック（v38）
+window.__pg38 = {
+  version: "v38",
+  tiers: () => JSON.parse(JSON.stringify(PG37.TIERS)),
+  flashPeaks: () => Object.assign({}, PG38.FLASH38),
+  flash38: i => (typeof battle !== "undefined" && battle.tops && battle.tops[i]) ? (battle.tops[i]._flash38 || 0) : 0,
+  grow38: i => (typeof battle !== "undefined" && battle.tops && battle.tops[i]) ? (battle.tops[i]._grow38 || 0) : 0,
+  charge: () => ({ active: PG38.chargeActive, power: Math.round(PG38.chargePower * 1000) / 1000, idx: PG38._chargeIdx }),
+  chargeEl: () => { const el = document.getElementById("pg38-charge"); return el ? { opacity: parseFloat(el.style.opacity || "0"), bg: !!el.style.background } : null; },
+  critin: () => ({ count: PG38.critinCount, shown: PG38.critinShown }),
+  burst: () => ({ count: PG38.burstCount }),
+  bflash: () => { const el = document.getElementById("pg38-bflash"); return el ? { opacity: parseFloat(el.style.opacity || "0"), bg: el.style.background } : null; },
+  edge: () => ({ op: Math.round(PG38.edgeOpacity * 100) / 100, color: PG38._edgeCol }),
+  lastLaunch: () => PG38.lastLaunch
 };
 </script>
 </body>
