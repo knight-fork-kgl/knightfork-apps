@@ -12834,8 +12834,12 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
     e.tiltG.quaternion.setFromAxisAngle(tiltAxis, mag);
     var blurF = 0;
     if (inFight && !t.out) blurF = clamp((spinRatio - 0.38) / 0.45, 0, 1) * (t.air > 0 ? 0.55 : 1);
-    e.blur1.material.opacity = blurF * 0.42;
-    e.blur2.material.opacity = blurF * 0.3;
+    // v40: 円盤は本体に「重ねる」演出に徹する（不透明度を下げ、本体を消さない）。
+    // 従来は blurF が高いと下の e.model.visible=false と組み合わさり、対戦開始直後
+    // （回転が最大の間ずっと）コマが半透明の円盤だけになって「画面がおかしい」と
+    // 見える実機報告があった（2026-12-19 ナイト実機動画で確認）
+    e.blur1.material.opacity = blurF * 0.26;
+    e.blur2.material.opacity = blurF * 0.18;
     // v10: ショーケース中は敗者を薄くして勝者を立たせる
     var dimF = (showcaseIdx >= 0 && t.idx !== showcaseIdx) ? 0.32 : 1;
     for (var i = 0; i < e.matRecs.length; i++)
@@ -12859,7 +12863,7 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
       }
       e._juiceFlashOn = fl37 > 0.005;
     }
-    e.model.visible = blurF < 0.97;
+    e.model.visible = true; // v40: 回転ブラーで本体を消さない（円盤だけが残る表示にしない）
     // 相性のオーラ（v10）: 種類ごとに違うゆらめき方で「生きている気配」を出す
     // 炎 = 早く不規則にゆらめく／帯電 = 鋭く点滅／蒸気 = ゆっくり膨らむ／その他 = 静かな脈動
     if (e.aura) {
@@ -12940,7 +12944,10 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
         var pl = 0.9 + 0.1 * Math.sin(frameCount * 0.045);
         try { stadiumTheme.seatsMesh.material.color.setRGB(pl, pl, pl); } catch (e) {}
       }
-      if (stadiumTheme.coneMat) stadiumTheme.coneMat.opacity = 0.06 + 0.03 * (0.5 + 0.5 * Math.sin(frameCount * 0.021));
+      // v40: 光の柱は重なり合う中央部で「灰色の帯」に見えるという実機報告があり、
+      // 脈動の範囲ごと大幅に薄くした（従来 0.06〜0.09 → 0.020〜0.028）。
+      // 4本が中心で重なっても帯として視認できない濃さに抑える
+      if (stadiumTheme.coneMat) stadiumTheme.coneMat.opacity = 0.020 + 0.008 * (0.5 + 0.5 * Math.sin(frameCount * 0.021));
     }
     fxFrame();
     updateCamera();
@@ -13690,7 +13697,7 @@ for (const _c in window.PG_DICT_PACKED) { const _ws = window.PG_DICT_PACKED[_c];
     seats.count = si;
     venue.add(seats);
     // 天井からの光の柱（4本、加算で薄く、中心へ少し傾ける）
-    var coneMat = new THREE.MeshBasicMaterial({ color: 0xbfd4ff, transparent: true, opacity: 0.075, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    var coneMat = new THREE.MeshBasicMaterial({ color: 0xbfd4ff, transparent: true, opacity: 0.024, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }); // v40: 初期値も薄く（毎フレームの脈動側で 0.020〜0.028 に保つ）
     // v11: フィールド切替用に素材とLED描画コンテキストを保持する
     stadiumTheme = { floorMat: floor.material, wallMat: wall.material, railMat: rail.material,
       goldMats: goldMats, ledCv: ledCv, ledCtx: lc, ledTex: ledTex, coneMat: coneMat };
@@ -14565,6 +14572,18 @@ PG33.checkSeason();
 // ロックステップ同期ではなくホスト権威方式にした。
 const NET_ROOM_PREFIX = "pgoma33-room-";
 const NET_QUEUE_PREFIX = "pgoma33-queue-";
+// v40: PeerJS にも MQTT 側（PG35.ICE）と同じ ICE サーバーを渡す。
+// 従来は new Peer() に config を渡しておらず PeerJS 既定の STUN のみだったため、
+// 携帯キャリア回線（CGNAT・対称NAT）×自宅回線のような組み合わせでは、シグナリングが
+// 通っても WebRTC の直接接続が成立しないことがあった。無料 TURN（Open Relay）を
+// 中継候補に入れることで、その組み合わせでも届くようにする。PG35.ICE と単一の定義を共有する
+const NET_ICE = { iceServers: [
+  { urls: "stun:stun.l.google.com:19302" },
+  { urls: "stun:stun.cloudflare.com:3478" },
+  { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
+  { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+  { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" }
+]};
 const NET_CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 function netNewCode() { let c = ""; for (let i = 0; i < 4; i++) c += NET_CODE_CHARS[Math.floor(Math.random() * NET_CODE_CHARS.length)]; return c;}
 function applySide(idx, data) {
@@ -14640,7 +14659,7 @@ openRoomPeer() {
 const old = this.peer;
 if (old) { try { old.destroy();} catch (e) { /* 済み */}}
 const code = netNewCode(); this.code = code;
-const peer = new Peer(NET_ROOM_PREFIX + code);
+const peer = new Peer(NET_ROOM_PREFIX + code, { config: NET_ICE });
 this.peer = peer;
 peer.on("open", () => {
 const el = document.getElementById("net-room-code");
@@ -14660,7 +14679,7 @@ else if (e) this.status("接続エラー: " + (e.type || "不明"));
 joinRoom(code) {
 if (typeof Peer === "undefined") { this.status("ネット対戦の部品（PeerJS）を読み込めませんでした。通信環境を確認してください"); return;}
 this.cleanup(); this.role = "guest"; this.code = code;
-const peer = new Peer();
+const peer = new Peer({ config: NET_ICE });
 this.peer = peer;
 this.status("部屋 " + code + " に接続しています…");
 peer.on("open", () => {
@@ -14681,18 +14700,24 @@ peer.on("error", e => { if (e && e.type === "peer-unavailable") this.status("そ
 // 順に探し、誰か座っていればゲストとして接続し、空いていれば自分が座って待つ
 tryQueueGuest(slot) {
 return new Promise(resolve => {
-const peer = new Peer();
+const peer = new Peer({ config: NET_ICE });
 let done = false;
+let to = null;
 const finish = ok => {
 if (done) return; done = true;
+if (to) clearTimeout(to);
 if (!ok) { try { peer.destroy();} catch (e) { /* 済み */} if (this.peer === peer) this.peer = null;}
 resolve(ok);
 };
-const to = setTimeout(() => finish(false), 3000);
+// v40: 制限時間を「自分のID登録」と「相手への接続」の2段に分けた
+// （従来は生成から一律3秒で、携帯回線では登録だけで使い切ってしまうことがあった）
+to = setTimeout(() => finish(false), 4000);
 peer.on("open", () => {
+if (done) return;
+clearTimeout(to);
+to = setTimeout(() => finish(false), 4500);
 const conn = peer.connect(NET_QUEUE_PREFIX + slot, { reliable: true});
 conn.on("open", () => {
-clearTimeout(to);
 this.peer = peer; this.role = "guest";
 this.peerJsAttach(conn);
 this.send(Object.assign({ type: "hello"}, this.myProfile()));
@@ -14700,24 +14725,36 @@ this.status("ランダム対戦: 相手が見つかりました！ あなたは�
 finish(true);
 });
 });
-peer.on("error", e => { if (e && (e.type === "peer-unavailable" || e.type === "network" || e.type === "server-error")) { clearTimeout(to); finish(false);}});
+peer.on("error", e => { if (e && (e.type === "peer-unavailable" || e.type === "network" || e.type === "server-error")) finish(false);});
 });
 },
-beQueueHost(slot) {
+beQueueHost(slot, seatMs) {
+// v40: 戻り値を3値にした: true=つながった / "taken"=席が埋まっていた /
+// "timeout"=座って待ち切った / "abort"=途中でやめた・登録できなかった。
+// 待つ時間は呼び出し側（randomMatch の繰り返し）が決める
 return new Promise(resolve => {
-const peer = new Peer(NET_QUEUE_PREFIX + slot);
+const peer = new Peer(NET_QUEUE_PREFIX + slot, { config: NET_ICE });
 let settled = false;
-const finish = v => { if (!settled) { settled = true; resolve(v);}};
-peer.on("error", e => { if (e && e.type === "unavailable-id") { try { peer.destroy();} catch (err) { /* 済み */} finish(false);}});
+let waitTo = null;
+const finish = v => {
+if (settled) return; settled = true;
+if (waitTo) clearTimeout(waitTo);
+if (regTo) clearTimeout(regTo);
+resolve(v);
+};
+const regTo = setTimeout(() => { try { peer.destroy();} catch (e) { /* 済み */} finish("abort"); }, 6000);
+peer.on("error", e => { if (e && e.type === "unavailable-id") { try { peer.destroy();} catch (err) { /* 済み */} finish("taken");}});
 peer.on("open", () => {
+clearTimeout(regTo);
 this.peer = peer; this.role = "host";
-this.status("ランダム対戦: 待機中です（最大45秒）。相手が来たら自動でつながります");
+this.status("ランダム対戦: 待機中です。相手が来たら自動でつながります");
 PG33.renderNet();
-const to = setTimeout(() => {
-if (!this.active) { this.queueWaited = true; try { peer.destroy();} catch (e) { /* 済み */} if (this.peer === peer) this.peer = null; finish(false);}
-}, 45000);
+waitTo = setTimeout(() => {
+if (!this.active) { this.queueWaited = true; try { peer.destroy();} catch (e) { /* 済み */} if (this.peer === peer) this.peer = null; finish("timeout");}
+else finish(true);
+}, seatMs || 45000);
 peer.on("connection", conn => {
-conn.on("open", () => { clearTimeout(to); this.peerJsAttach(conn); finish(true);});
+conn.on("open", () => { this.peerJsAttach(conn); finish(true);});
 });
 });
 });
@@ -14727,13 +14764,29 @@ if (typeof Peer === "undefined") { this.status("ネット対戦の部品（PeerJ
 if (this.searching) return;
 this.cleanup(); this.searching = true; this.queueWaited = false;
 PG33.renderNet();
-this.status("ランダム対戦: 待機中の相手を探しています…");
-for (let slot = 0; slot < 6 && this.searching; slot++) {
-if (await this.tryQueueGuest(slot)) { this.searching = false; PG33.renderNet(); return;}
+// v40: 「探す→座って待つ」を1回で終わらせず、最大75秒まで繰り返す。
+// 従来は1回きりだったため、2人がほぼ同時に始めると両方とも探し終えてから
+// 別々の席に座り、互いを見つけられないまま時間切れになることがあった
+// （実機テストで不成立が続いた主因）。座る時間を区切って探し直すことで、
+// 片方が座っている間にもう片方が探しに来る形を作る。席の開始位置は周ごとにずらす
+const DEADLINE = Date.now() + 75000;
+let cycle = 0;
+while (this.searching && !this.active && Date.now() < DEADLINE) {
+cycle++;
+this.status(cycle === 1 ? "ランダム対戦: 待機中の相手を探しています…" :
+"ランダム対戦: まだ相手を探しています…（" + cycle + "周目）");
+let matched = false;
+for (let k = 0; k < 6 && this.searching && !this.active; k++) {
+if (await this.tryQueueGuest((k + cycle - 1) % 6)) { matched = true; break;}
 }
-for (let slot = 0; slot < 6 && this.searching; slot++) {
-const claimed = await this.beQueueHost(slot);
-if (!this.searching || claimed || this.active || this.queueWaited) break;
+if (matched || this.active || !this.searching) break;
+for (let k = 0; k < 6 && this.searching && !this.active; k++) {
+const r = await this.beQueueHost((k + cycle - 1) % 6, 12000);
+if (r === true || this.active) { matched = true; break;}
+if (r === "timeout" || r === "abort") break;
+// "taken" の席は次の席へ
+}
+if (matched || this.active) break;
 }
 this.searching = false;
 if (!this.active) this.status("ランダム対戦: 今は相手が見つかりませんでした。少し待ってもう一度試してね");
@@ -15646,8 +15699,25 @@ PG35.netStage = function () {
 PG35.netStageUpdate = function () {
   const el = document.getElementById("net-stage");
   if (el) el.textContent = "接続の段階: " + PG35.netStage().label +
-    (PG33.net.active ? "／接続方式: " + (PG35.transport === "mqtt" ? "MQTT（予備方式）" : "PeerJS") : "");
+    (PG33.net.active ? "／接続方式: " + (PG35.transport === "mqtt" ? "MQTT（予備方式）" : "PeerJS") : "") +
+    // v40: 失敗した時は「落ちた段階」を段階表示にも残し続ける（従来は失敗後に
+    // ピアが破棄されると段階が「未接続」に戻り、理由が画面から消えていた）
+    (!PG33.net.active && PG35._lastFail ? "／前回の失敗: " + PG35._lastFail.txt : "");
 };
+// v40: 失敗した段階の保持。status に「落ちた段階」や「見つかりませんでした」を
+// 含む文が表示されたら記録し、次の挑戦が始まるまで段階表示に出し続ける
+PG35._lastFail = null;
+(function () {
+  const N = PG33.net;
+  const oStatus = N.status.bind(N);
+  N.status = function (txt) {
+    oStatus(txt);
+    if (typeof txt === "string" && (txt.indexOf("落ちた段階") >= 0 || txt.indexOf("見つかりませんでした") >= 0)) {
+      PG35._lastFail = { txt: txt, at: Date.now() };
+    }
+    PG35.netStageUpdate();
+  };
+})();
 // 切断→再接続（イベント駆動＋見張りの二重化）
 PG35.netReconnect = function (why) {
   const N = PG33.net, p = N.peer;
@@ -15698,6 +15768,7 @@ PG35.attachPeerWatch = function (peer, ctx) {
   N.openRoomPeer = function () { const r = oOpenRoom(); PG35.attachPeerWatch(N.peer, "host-room"); return r; };
   const oJoin = N.joinRoom.bind(N);
   N.joinRoom = function (code) {
+    PG35._lastFail = null; // v40: 新しい挑戦が始まったら前回の失敗表示を消す
     if (N._joinCode !== code) { N._joinCode = code; N._joinTries = 0; }
     const r = oJoin(code);
     PG35.attachPeerWatch(N.peer, "guest-room");
@@ -15748,15 +15819,17 @@ PG35.netStageUpdate();
 // ============================================================
 PG35.transport = "peerjs";
 PG35.BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081"];
-PG35.ICE = { iceServers: [
-  { urls: "stun:stun.l.google.com:19302" },
-  { urls: "stun:stun.cloudflare.com:3478" },
-  { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
-  { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
-  { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" }
-]};
+PG35.ICE = { iceServers: NET_ICE.iceServers }; // v40: PeerJS 側と単一の定義（NET_ICE）を共有
 PG35.mq = null;
 PG35._randWanted = false;
+PG35._randStart = 0;
+// v40: ランダム対戦（MQTT側）の探し直し。全体の予算（開始から150秒）の中で、
+// 席に座って待ち切った／応答のない席につないだ、のどちらでもスキャンからやり直す
+PG35.randCycleLater = function () {
+  setTimeout(() => {
+    if (PG35._randWanted && !PG33.net.active) PG35.mqRandom();
+  }, 900);
+};
 PG35.mqLoadLib = function () {
   if (typeof mqtt !== "undefined") return Promise.resolve(true);
   if (PG35._mqLibPromise) return PG35._mqLibPromise;
@@ -15824,6 +15897,8 @@ PG35.mqSession = async function (opts) {
     M.phase = "";
     N.status("予備方式（MQTT）にも接続できませんでした。通信環境を確認して、もう一度試してね [落ちた段階: ①ブローカー接続]");
     PG35.netStageUpdate();
+    // v40: ランダム探索中なら、予算の範囲でスキャンからやり直す
+    if (opts.mode === "queue" && PG35._randWanted) { PG35.mqStop(); PG35.randCycleLater(); }
     return;
   }
   M.client = client;
@@ -15839,9 +15914,22 @@ PG35.mqSession = async function (opts) {
       N.status("予備方式（MQTT）で入室を試しています…（方式: MQTT）");
       M.pub({ kind: "join" });
       let tries = 0;
+      const maxTries = M.mode === "queue" ? 3 : 5; // v40: 部屋はホストの立ち上がり待ちを長めに
       M.joinTimer = setInterval(() => {
         if (M.won || M.engaged) { clearInterval(M.joinTimer); return; }
-        if (++tries > 3) { clearInterval(M.joinTimer); N.status("予備方式（MQTT）でも相手に到達できませんでした。ホスト側が待ち受け中か確認してね [落ちた段階: ③相手へ接続中]"); return; }
+        if (++tries > maxTries) {
+          clearInterval(M.joinTimer);
+          // v40: ランダムの席が応答しない（古い在席告知に当たった等）場合は失敗で
+          // 終わらせず、スキャンから探し直す
+          if (M.mode === "queue" && PG35._randWanted) {
+            N.status("ランダム対戦: その席は応答がありませんでした。探し直します…");
+            PG35.mqStop();
+            PG35.randCycleLater();
+          } else {
+            N.status("予備方式（MQTT）でも相手に到達できませんでした。ホスト側が待ち受け中か確認してね [落ちた段階: ③相手へ接続中]");
+          }
+          return;
+        }
         M.pub({ kind: "join" });
       }, 4000);
     } else {
@@ -15849,12 +15937,20 @@ PG35.mqSession = async function (opts) {
       PG35.netStageUpdate();
       if (opts.mode === "queue") {
         client.publish(base + "/state", JSON.stringify({ id: M.myId, ts: Date.now() }), { retain: true });
+        // v40: 座る時間は20秒に区切り、待ち切ったらスキャンから探し直す（PeerJS側と
+        // 同じ繰り返し方式。両方が座ったまま・両方が探したまま、を避ける）
         M.waitTimer = setTimeout(() => {
           if (!M.engaged && !M.won) {
-            N.status("ランダム対戦: 予備方式でも今は相手が見つかりませんでした。少し待ってもう一度試してね");
-            PG35.mqStop();
+            if (PG35._randWanted) {
+              N.status("ランダム対戦: まだ探しています…（予備方式で探し直し）");
+              PG35.mqStop();
+              PG35.randCycleLater();
+            } else {
+              N.status("ランダム対戦: 予備方式でも今は相手が見つかりませんでした。少し待ってもう一度試してね");
+              PG35.mqStop();
+            }
           }
-        }, 45000);
+        }, 20000);
       }
     }
   });
@@ -15930,6 +16026,7 @@ PG35.mqWin = function (raw) {
   M.won = true;
   PG35.transport = "mqtt";
   const role = M.role, code = M.code;
+  N.searching = false; // v40: つながったので探索中フラグを下ろす
   N.cleanup();
   N.role = role;
   if (code) N.code = code;
@@ -15958,10 +16055,25 @@ PG35.mqJoinRoom = function (code) {
 // ランダム対戦の予備方式: 待機スロット（retained で在席を告知）を MQTT で実装
 PG35.mqRandom = async function () {
   const N = PG33.net;
+  // v40: 全体の予算（開始から150秒）を使い切ったら最終結果を出して終える
+  if (PG35._randStart && Date.now() - PG35._randStart > 150000) {
+    PG35._randWanted = false;
+    N.searching = false;
+    N.status("ランダム対戦: 予備方式でも今は相手が見つかりませんでした。少し待ってもう一度試してね");
+    PG33.renderNet();
+    return;
+  }
+  N.searching = true; // 切断ボタンを出し続ける（renderNet の表示条件）
+  PG33.renderNet();
   N.status("ランダム対戦: 予備方式（MQTT）で相手を探します…");
   PG35.mqStop();
   const probe = await PG35.mqConnect();
-  if (!probe) { N.status("ランダム対戦: 予備方式（MQTT）のブローカーへ接続できませんでした"); return; }
+  if (!probe) {
+    // v40: ブローカーに届かない時も、予算が残っていれば少し置いて再試行する
+    if (PG35._randWanted) { N.status("ランダム対戦: 予備方式（MQTT）のブローカーへ接続できませんでした。再試行します…"); PG35.randCycleLater(); }
+    else N.status("ランダム対戦: 予備方式（MQTT）のブローカーへ接続できませんでした");
+    return;
+  }
   const scan = await new Promise(resolve => {
     let done = false;
     const states = {};
@@ -16005,6 +16117,7 @@ PG35.mqRandom = async function () {
   const N = PG33.net;
   const oHost2 = N.hostRoom.bind(N);
   N.hostRoom = function () {
+    PG35._lastFail = null; // v40: 新しい挑戦が始まったら前回の失敗表示を消す
     PG35.mqStop();
     const r = oHost2();
     if (N.code) PG35.mqHostRoom(N.code);
@@ -16012,7 +16125,9 @@ PG35.mqRandom = async function () {
   };
   const oRand2 = N.randomMatch.bind(N);
   N.randomMatch = async function () {
+    PG35._lastFail = null; // v40: 新しい挑戦が始まったら前回の失敗表示を消す
     PG35._randWanted = true;
+    PG35._randStart = Date.now(); // v40: PeerJS＋MQTT を通した探索の予算管理用
     PG35.mqStop();
     await oRand2();
     if (PG35._randWanted && !N.active) PG35.mqRandom();
