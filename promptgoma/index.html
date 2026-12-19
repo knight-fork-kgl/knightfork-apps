@@ -8771,7 +8771,7 @@ const AU = {
     if (this.curBgm === id && !this._preview) return;
     this._preview = null;
     this.curBgm = id;
-    this._fadeBgm(this.trackEl(id), name === "battle" ? 0.26 : 0.22);
+    this._fadeBgm(this.trackEl(id), name === "battle" ? 0.15 : 0.22); // v39: バトル中はBGM本体を下げ、合成EDM（PG37）のビートを前に出す。通常時は従来どおり
   },
   // v32: BGM選択画面の「ためし聴き」。止めると場面の選択曲に戻る
   previewBgm(id) {
@@ -16360,7 +16360,7 @@ const PG37 = {
     crit:  { parts: 20, trauma: 0.95, hitstop: 0.12 }
   },
   BPM: 142, // バトルBGM「疾走バトル」の設計テンポ（bgm-design.md）
-  trauma: 0, pulse: 0, vig: 0, critGlowT: 0,
+  trauma: 0, pulse: 0, pulseSm: 0, vig: 0, critGlowT: 0,
   combo: { idx: -1, n: 0, at: 0 },
   hitCount: 0, lastHit: null, lastNear: false, nearCount: 0,
   gaugeNear: [false, false],
@@ -16369,7 +16369,7 @@ const PG37 = {
   mul() {
     const lv = this.store.fxLevel;
     if (lv === "strong") return { shake: 1.35, flash: 1.3, parts: 1.3, hitstop: 1.15, pulse: 1.3 };
-    if (lv === "calm") return { shake: 0.35, flash: 0.4, parts: 0.6, hitstop: 0.5, pulse: 0.5 };
+    if (lv === "calm") return { shake: 0.35, flash: 0.4, parts: 0.6, hitstop: 0.5, pulse: 0.15 }; // v39: おさえめでは色付きオーバーレイ（pulse系）をほぼ消す（0.5→0.15）
     return { shake: 1, flash: 1, parts: 1, hitstop: 1, pulse: 1 };
   },
   tierOf(h, isCrit) {
@@ -16463,6 +16463,14 @@ const PG37 = {
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
       o.connect(g); g.connect(AU.seGain || AU.master);
       o.start(t); o.stop(t + 0.26);
+      // v39: アタックに短いクリック（高域ノイズの歯切れ）を重ね、BGMに埋もれず輪郭が立つようにする
+      const cs = c.createBufferSource(); cs.buffer = AU.noiseBuffer();
+      const cf = c.createBiquadFilter(); cf.type = "highpass"; cf.frequency.value = 2600;
+      const cg = c.createGain();
+      cg.gain.setValueAtTime(vol * 0.5, t);
+      cg.gain.exponentialRampToValueAtTime(0.001, t + 0.016);
+      cs.connect(cf); cf.connect(cg); cg.connect(AU.seGain || AU.master);
+      cs.start(t); cs.stop(t + 0.03);
     } catch (e) { /* 音が出なくても対戦は続行 */ }
   },
   pumpAt(t, spb) {
@@ -16470,7 +16478,7 @@ const PG37 = {
     try {
       const g = d.gain;
       g.cancelScheduledValues(t);
-      g.setValueAtTime(0.30, t); // v38: ポンピングを深く（0.45→0.30）
+      g.setValueAtTime(0.22, t); // v39: ポンピングをさらに深く（0.30→0.22。沈み込みをはっきりさせる）
       g.linearRampToValueAtTime(1, t + spb * 0.62);
     } catch (e) { /* 音が出なくても対戦は続行 */ }
   },
@@ -16479,7 +16487,7 @@ const PG37 = {
     const c = AU.ctx;
     try {
       const s = c.createBufferSource(); s.buffer = AU.noiseBuffer();
-      const f = c.createBiquadFilter(); f.type = "highpass"; f.frequency.value = 7200;
+      const f = c.createBiquadFilter(); f.type = "highpass"; f.frequency.value = 8800; // v39: ハットを明るく（7200→8800）
       const g = c.createGain();
       g.gain.setValueAtTime(vol, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.035);
@@ -16494,7 +16502,7 @@ const PG37 = {
       for (let i = 0; i < 2; i++) {
         const tt = t + i * 0.012;
         const s = c.createBufferSource(); s.buffer = AU.noiseBuffer();
-        const f = c.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 1800; f.Q.value = 1.1;
+        const f = c.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 2400; f.Q.value = 1.1; // v39: クラップを明るく（1800→2400）
         const g = c.createGain();
         g.gain.setValueAtTime(vol * (i ? 0.7 : 1), tt);
         g.gain.exponentialRampToValueAtTime(0.001, tt + (i ? 0.11 : 0.03));
@@ -16526,8 +16534,8 @@ const PG37 = {
     this.beat.kicks++;
     const delay = Math.max(0, (t - AU.ctx.currentTime) * 1000);
     setTimeout(() => { PG37.pulse = 1; }, delay); // 背景パルスをキックに同期させる
-    this.hatAt(t + spb / 2, 0.10); // v38: ハットも増量（0.05→0.10）
-    if (step % 4 === 2) this.clapAt(t, 0.18); // v38: クラップも増量（0.10→0.18）
+    this.hatAt(t + spb / 2, 0.14); // v39: ハットを増量（0.10→0.14）
+    if (step % 4 === 2) this.clapAt(t, 0.22); // v39: クラップも増量（0.18→0.22）
   },
   startBeat() {
     if (this.beat.timer) return;
@@ -16740,22 +16748,26 @@ const PG37 = {
     }
     // ビート連動パルス: 背景（スタジアム全体）の明るさ・鮮やかさが脈動する。
     // 会心直後は色味を暖色寄りに強める
+    // v39: 色付きのチラつき対策。パルスを平滑化（pulseSm）してから使い、係数も
+    // 大きく下げた。拍ごとのチカッではなく、なめらかな明暗変化にする
     this.pulse *= Math.exp(-7 * dt);
+    this.pulseSm = (this.pulseSm || 0) + (this.pulse - (this.pulseSm || 0)) * Math.min(1, dt * 5);
+    if (this.pulseSm < 0.003) this.pulseSm = 0;
     if (this.critGlowT > 0) this.critGlowT -= dt;
     const box = document.getElementById("stadium-box");
     if (box) {
       // フィルタ文字列が前フレームと同じなら書き直さない（再描画コストの節約）
       let fs = "";
-      if ((st === "fight" || st === "finish" || st === "launch") && this.pulse > 0.02) {
+      if ((st === "fight" || st === "finish" || st === "launch") && this.pulseSm > 0.02) {
         const warm = this.critGlowT > 0 ? 1 : 0;
-        fs = "brightness(" + (1 + 0.055 * this.pulse * M.pulse).toFixed(3) +
-          ") saturate(" + (1 + (0.10 + 0.12 * warm) * this.pulse * M.pulse).toFixed(3) + ")";
+        fs = "brightness(" + (1 + 0.02 * this.pulseSm * M.pulse).toFixed(3) +
+          ") saturate(" + (1 + (0.04 + 0.05 * warm) * this.pulseSm * M.pulse).toFixed(3) + ")";
       }
       if (fs !== this._lastFilter) { this._lastFilter = fs; box.style.filter = fs; }
     }
     const glo = document.getElementById("pg37-glow");
     if (glo) {
-      const go = String(Math.max(0, this.pulse * (this.critGlowT > 0 ? 0.55 : 0.16) * M.pulse).toFixed(2));
+      const go = String(Math.max(0, this.pulseSm * (this.critGlowT > 0 ? 0.18 : 0.05) * M.pulse).toFixed(2));
       if (go !== this._lastGlow) { this._lastGlow = go; glo.style.opacity = go; }
     }
     // ビネット: バーストで締まって、ふわっと戻る
@@ -16910,9 +16922,11 @@ window.__pg37 = {
 //  - v37 へのフィードバック「どこが変わったか分からない」を受け、演出量を
 //    既定で大きくした（ティア数値と音量は PG37 側の定義を v38 で調整済み）
 //  - 追加: 発射チャージ演出（引くほど光って膨らむ＋離した瞬間のドンッ）／
-//    会心カットイン（上部の大きな帯表示）／バースト決着の大型化（白→色
-//    フラッシュ・紙吹雪増量・ズーム強化・決着音の厚み）／ビートの可視化
+//    会心カットイン（上部の大きな帯表示）／バースト決着の大型化（白フラッシュ・
+//    紙吹雪増量・ズーム強化・決着音の厚み）／ビートの可視化
 //    強化（四つ打ちの拍でフィールドの縁が属性色に光る）
+//    ※ v39 で色フラッシュと縁グローを弱く・なめらかにし、決着音は PG37 側へ
+//    一本化した（詳細は PG39 ブロック）
 //  - 白フラッシュの底上げ: PG38 が自前の包絡（_flash38、減衰 exp(-7dt)）を
 //    持ち、毎フレーム _flash37 へ max で重ねる（長く・明るく。最大約120ms
 //    を強く感じる長さにした）
@@ -16975,35 +16989,29 @@ const PG38 = {
     battle.flash = 1; // まず画面全体の白フラッシュ
     battle.camPunch = Math.max(battle.camPunch, 0.16); // カメラの押し込みを v37 の 0.06 から強化
     const w = (typeof battle.winner === "number" && battle.winner >= 0) ? battle.tops[battle.winner] : null;
-    const col = w ? this.typeColor(w) : "#ffd76a";
-    // 白 → 勝者の属性色へ移る色フラッシュ（DOM オーバーレイで段階を踏む）
+    // 白フラッシュ（v39: 色付きの面フラッシュはチラついて見づらいため、勝者の
+    // 属性色への遷移は廃止し、白だけを弱めに出してフェードさせる。色は紙吹雪と
+    // リングで見せる）
     const el = document.getElementById("pg38-bflash");
     if (el) {
       this._bfTimers.forEach(clearTimeout); this._bfTimers = [];
       el.style.transition = "none";
       el.style.background = "#ffffff";
-      el.style.opacity = String(Math.min(1, 0.85 * M.flash));
-      this._bfTimers.push(setTimeout(() => { el.style.background = col; el.style.opacity = String(Math.min(1, 0.55 * M.flash)); }, 110));
-      this._bfTimers.push(setTimeout(() => { el.style.transition = "opacity .6s ease-out"; el.style.opacity = "0"; }, 190));
+      el.style.opacity = String(Math.min(1, 0.6 * M.flash));
+      this._bfTimers.push(setTimeout(() => { el.style.transition = "opacity .6s ease-out"; el.style.opacity = "0"; }, 150));
     }
     // 紙吹雪の増量（本体は勝者位置から2回出すので、追加で2回分を重ねる）
     if (w && typeof spawnConfetti === "function") {
       try { spawnConfetti(w); setTimeout(() => { try { spawnConfetti(w); } catch (e) { /* 紙吹雪が出なくても続行 */ } }, 260); } catch (e) { /* 紙吹雪が出なくても続行 */ }
     }
-    // 決着音の厚み: 強いキック＋太いシンバル＋低いブームを重ねる
+    // 決着音: キックとシンバルは PG37.burstFinale 側が鳴らす1回分に一本化した
+    // （v39。ここで重ねると「SEが2つ重なる」聞こえ方になる）。ここでは低い
+    // ブームだけを足して厚みを作る
     if (typeof AU !== "undefined" && AU.ctx && !AU.muted) {
       const t = AU.ctx.currentTime;
-      PG37.kickAt(t, 0.72);
       const out = PG37.out(); if (!out) return;
       const c = AU.ctx;
       try {
-        const s = c.createBufferSource(); s.buffer = AU.noiseBuffer();
-        const f = c.createBiquadFilter(); f.type = "highpass"; f.frequency.value = 5200;
-        const g = c.createGain();
-        g.gain.setValueAtTime(0.34, t);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
-        s.connect(f); f.connect(g); g.connect(out);
-        s.start(t); s.stop(t + 0.75);
         const o = c.createOscillator(); o.type = "sine";
         o.frequency.setValueAtTime(96, t);
         o.frequency.exponentialRampToValueAtTime(34, t + 0.42);
@@ -17142,9 +17150,12 @@ const PG38 = {
     if (st === "fight" || st === "launch" || st === "finish") {
       const near = PG37.gaugeNear[0] || PG37.gaugeNear[1];
       const crit = PG37.critGlowT > 0;
-      const base = crit ? 0.95 : near ? 0.78 : 0.52;
-      op = Math.min(1, PG37.pulse * base * M.pulse);
-      if (near && op < 0.24) op = 0.24 + 0.07 * Math.sin(performance.now() / 160); // 決着間際は拍の合間も薄く光り続ける
+      // v39: 拍ごとのチカッをやめ、平滑化したパルス（pulseSm）にゆっくりした
+      // 呼吸（約2.8秒周期）を重ねた、弱くてなめらかな変化にする
+      const base = crit ? 0.34 : near ? 0.30 : 0.18;
+      const breath = 0.78 + 0.22 * Math.sin(performance.now() / 450);
+      op = Math.min(1, (PG37.pulseSm || 0) * base * M.pulse * breath);
+      if (near && op < 0.10) op = (0.10 + 0.03 * Math.sin(performance.now() / 450)) * M.pulse; // 決着間際は拍の合間も薄く光り続ける（v39: 弱く・ゆっくりに）
     }
     this.edgeOpacity = op;
     const opS = op.toFixed(2);
@@ -17233,6 +17244,100 @@ window.__pg38 = {
   bflash: () => { const el = document.getElementById("pg38-bflash"); return el ? { opacity: parseFloat(el.style.opacity || "0"), bg: el.style.background } : null; },
   edge: () => ({ op: Math.round(PG38.edgeOpacity * 100) / 100, color: PG38._edgeCol }),
   lastLaunch: () => PG38.lastLaunch
+};
+
+// ============================================================
+// v39: ナイトの実物フィードバック3件への修正（音と演出のみ）
+//  1. EDMレイヤーが聞き取りづらい → バトルBGMの目標音量を 0.26→0.15 に
+//     下げ（AU.bgm のリテラルを v39 で調整）、キックにクリック成分を足し、
+//     ハット/クラップを明るくし、ポンピングを深くした（PG37 側のリテラル
+//     を v39 で調整）。狙いは「BGMの裏で鳴っている」ではなく「ビートが
+//     はっきり聞こえる」こと。通常時BGMの音量は変えていない
+//  2. 色付きフラッシュのチラつき → パルスを平滑化（PG37.pulseSm）し、
+//     背景フィルタ/グロー/縁グローの係数を下げて拍ごとのチカッを消し、
+//     バーストの色フラッシュは白だけにした（PG37/PG38 側を v39 で調整）。
+//     おさえめでは pulse 系をほぼ消す（PG37.mul の calm.pulse=0.15）。
+//     白フラッシュ（ヒット・会心・決着）は従来どおり残す
+//  3. 勝ちのあとのSE二重発火 → このブロックでガードする。決着まわりの
+//     音の経路は次の3つ:
+//       (a) バースト決着音: PG37.burstFinale（キック＋シンバル）に
+//           PG38.burstBoost がキック＋シンバルを同タイミングで重ねていた
+//           → v39 で PG38 側のキック/シンバルを廃止しブームのみに一本化
+//       (b) 決着コール: コア showFinishCall の impact/flash＋遅延
+//           ファンファーレ（1試合に1回だけ呼ばれる。従来どおり）
+//       (c) 結果画面: 実績解放（PG32.onBattleEnd）と裏プロンプト発見
+//           （PG33.onBattleEnd）がそれぞれファンファーレを鳴らすため、
+//           解放のある試合では (b) と重なって二重・三重に聞こえた
+//     対策: 決着サイクル（1試合）ごとの発火済みフラグで、
+//       - burstFinale チェーンは1試合に1回だけ通す
+//       - ファンファーレは決着後6秒の窓内で最初の1回だけ通す
+//     ネット対戦・COM対戦とも、決着は startBattle（state="vs"）を必ず
+//     通るため、このサイクル管理で両方とも再発しない。
+//     物理・ダメージ・勝敗・乱数の消費順には一切触らない
+// ============================================================
+const PG39 = {
+  cycle: 0, _state: "idle", _finishAt: 0,
+  finaleFired: false, fanfareFired: false,
+  stats: { finaleRuns: 0, finaleBlocked: 0, fanfarePassed: 0, fanfareSuppressed: 0 },
+  // 状態遷移の見張り（PG39 専用の rAF。音と演出の管理だけ）
+  frame() {
+    try { this.frameInner(); } catch (e) { /* 管理が失敗しても対戦は続行 */ }
+    requestAnimationFrame(() => PG39.frame());
+  },
+  frameInner() {
+    if (typeof battle === "undefined") return;
+    const st = battle.state;
+    if (st === this._state) return;
+    const prev = this._state;
+    this._state = st;
+    if (st === "vs") {
+      // 新しい1試合の開始: 決着音のガードをリセットする
+      this.cycle++;
+      this.finaleFired = false;
+      this.fanfareFired = false;
+      this._finishAt = 0;
+    } else if (st === "finish" && prev === "fight") {
+      this._finishAt = performance.now();
+    }
+  }
+};
+window.PG39 = PG39;
+
+// バースト決着音は1試合に1回だけ（PG38 ラップ済みの PG37.burstFinale をさらに外側で守る）
+(function () {
+  const orig = PG37.burstFinale.bind(PG37);
+  PG37.burstFinale = function () {
+    if (PG39.finaleFired) { PG39.stats.finaleBlocked++; return; }
+    PG39.finaleFired = true;
+    PG39.stats.finaleRuns++;
+    return orig();
+  };
+})();
+
+// ファンファーレは決着後の窓内で1回だけ（結果画面側の実績/裏プロンプト分を間引く）
+(function () {
+  const orig = AU.playSE.bind(AU);
+  AU.playSE = function (name, opt) {
+    if (name === "fanfare" && PG39._finishAt &&
+        performance.now() - PG39._finishAt < 6000 &&
+        typeof battle !== "undefined" && (battle.state === "finish" || battle.state === "done")) {
+      if (PG39.fanfareFired) { PG39.stats.fanfareSuppressed++; return; }
+      PG39.fanfareFired = true;
+      PG39.stats.fanfarePassed++;
+    }
+    return orig(name, opt);
+  };
+})();
+
+// 決着サイクルの見張り開始
+requestAnimationFrame(() => PG39.frame());
+
+// 検証用フック（v39）
+window.__pg39 = {
+  version: "v39",
+  stats: () => Object.assign({ cycle: PG39.cycle, finaleFired: PG39.finaleFired, fanfareFired: PG39.fanfareFired }, PG39.stats),
+  pulseSm: () => Math.round((PG37.pulseSm || 0) * 1000) / 1000,
+  simFinishWindow: () => { PG39._finishAt = performance.now(); return PG39._finishAt; }
 };
 </script>
 </body>
