@@ -14769,7 +14769,12 @@ PG33.renderNet();
 // 別々の席に座り、互いを見つけられないまま時間切れになることがあった
 // （実機テストで不成立が続いた主因）。座る時間を区切って探し直すことで、
 // 片方が座っている間にもう片方が探しに来る形を作る。席の開始位置は周ごとにずらす
+// v42: 通常はこの方式の前にロビー方式（PG42.lobbyMatch）が走り、こちらは
+// 予備方式として残る。その予備同士でも噛み合えるよう、席の開始位置と
+// 座る時間に台ごとのランダムなずれを入れる（従来は全台が同じ決定的な
+// 順序・同じ12秒で動き、同時に始めた2台がロックステップで空回りした）
 const DEADLINE = Date.now() + 75000;
+const seatOff = Math.floor(Math.random() * 6);
 let cycle = 0;
 while (this.searching && !this.active && Date.now() < DEADLINE) {
 cycle++;
@@ -14777,11 +14782,11 @@ this.status(cycle === 1 ? "ランダム対戦: 待機中の相手を探してい
 "ランダム対戦: まだ相手を探しています…（" + cycle + "周目）");
 let matched = false;
 for (let k = 0; k < 6 && this.searching && !this.active; k++) {
-if (await this.tryQueueGuest((k + cycle - 1) % 6)) { matched = true; break;}
+if (await this.tryQueueGuest((k + cycle - 1 + seatOff) % 6)) { matched = true; break;}
 }
 if (matched || this.active || !this.searching) break;
 for (let k = 0; k < 6 && this.searching && !this.active; k++) {
-const r = await this.beQueueHost((k + cycle - 1) % 6, 12000);
+const r = await this.beQueueHost((k + cycle - 1 + seatOff) % 6, 9000 + Math.floor(Math.random() * 6000));
 if (r === true || this.active) { matched = true; break;}
 if (r === "timeout" || r === "abort") break;
 // "taken" の席は次の席へ
@@ -16434,6 +16439,206 @@ window.__pg36 = {
   tab: () => PG36.tab,
   cache: () => PG36.cache ? JSON.parse(JSON.stringify(PG36.cache)) : null,
   section: () => !!document.getElementById("pg36-rank-sec")
+};
+
+// ============================================================
+// v42: ランダム対戦の合流所（ロビー）方式
+//  実機テスト（2026-12-21 未明、PC の Chrome＋クラウドブラウザの2台同時）で、
+//  従来の待機席サイクル方式は両側とも PeerJS 登録（段階②）まで完了するのに
+//  約10分・両側3回ずつ試しても一度もマッチしなかった。両側が同じ決定的な
+//  席順・同じタイミングで動くため、ホスト役とゲスト役が噛み合わない
+//  （ロックステップ）のが主因とみられる。スマホ＋PC 実機でも過去に不成立。
+//  対策: ランキング用 Worker を「合流所」として使い、待機中の相手の
+//  PeerJS ID を受け渡す。待っていた側がホスト、見つけた側がゲストとして
+//  その ID へ直接つなぐため、席の順序の衝突が起きない。Worker 側の find は
+//  「自分より前から待っている人」だけを返すので、両側が同時に見つけ合って
+//  両方ゲストになることもない。
+//  成立した側は Worker に「成立済みマーカー」が残るため、ハートビートで
+//  再登録して新しい待機として他人に見つかることはない（join が claimed を
+//  返し、その間は自分からは探さず接続を待つ）。
+//  ロビーで見つからない／ロビーが使えない場合は、従来の席サイクル＋MQTT
+//  予備方式へそのまま落ちる（席サイクル側にも開始位置と座る時間の
+//  ランダムなずれを入れた）。
+//  対戦プロトコル（hello/welcome 以降）・物理・レート処理は無変更。
+// ============================================================
+const PG42 = {
+  version: "v42",
+  LOBBY_MS: 30000,   // ロビーで探す最長時間（約30秒）
+  POLL_MS: 2000,     // find のポーリング間隔
+  BEAT_MS: 8000,     // 待機エントリのハートビート間隔（Worker 側の失効は25秒）
+  lastPhase: "idle"  // 検証用: idle|registering|waiting|claimed|guest-connect|matched|fallback
+};
+window.PG42 = PG42;
+
+// 待機解除（失敗は静かに無視する。Worker 側でも25秒で失効する）
+PG33.net.lobbyLeave = function () {
+  try {
+    fetch(PG36.apiBase() + "/lobby/leave", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clientId: PG36.playerId() })
+    }).catch(() => { /* 静かに失敗 */ });
+  } catch (e) { /* 静かに失敗 */ }
+};
+
+// ロビー方式のマッチング本体:
+//  1. PeerJS の自分の ID を確定させる
+//  2. ロビーに登録し、最大約30秒ポーリングする
+//  3. 相手が見つかったら自分がゲストとして相手の ID へ直接つなぐ。
+//     待っている間に相手からつながれたら自分がホストになる
+// 戻り値: true=接続を開始できた（あとは hello/welcome の既存手順）
+//         false=見つからなかった／使えなかった（予備方式へ落とす）
+PG33.net.lobbyMatch = async function () {
+  const N = this;
+  N._lobbyAbort = false;
+  if (typeof Peer === "undefined" || typeof fetch !== "function" || !pg36RankEnabled()) return false;
+  const api = PG36.apiBase();
+  const clientId = PG36.playerId();
+  const myName = String(nameState[0] || "").slice(0, 12) || "ゲスト";
+  const post = (path, body) => fetch(api + path, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+  }).then(r => r.json()).catch(() => null);
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  N.cleanup();
+  N.searching = true;
+  PG42.lastPhase = "registering";
+  PG33.renderNet();
+  N.status("ランダム対戦: 合流所（ロビー）で相手を探しています…");
+
+  const peer = new Peer({ config: NET_ICE });
+  N.peer = peer;
+  let myPeerId = null;
+  let matched = false;
+  let guestTrying = false;
+  let claimed = false; // 誰かが自分を見つけて接続してきている最中（Worker の成立済みマーカー）
+  const dropPeer = () => {
+    if (N.peer === peer) {
+      try { peer.destroy(); } catch (e) { /* 済み */ }
+      if (N.peer === peer) N.peer = null;
+    }
+  };
+
+  // 待っている間に相手から直接つながれたら、自分がホストになる
+  peer.on("connection", conn => {
+    conn.on("open", () => {
+      if (matched || guestTrying || !N.searching) { try { conn.close(); } catch (e) { /* 済み */ } return; }
+      matched = true;
+      PG42.lastPhase = "matched";
+      N.role = "host";
+      N.peerJsAttach(conn);
+      N.lobbyLeave();
+      N.status("ランダム対戦: 相手が来ました。応答を待っています…");
+    });
+  });
+
+  const opened = await new Promise(resolve => {
+    let done = false;
+    const fin = v => { if (!done) { done = true; resolve(v); } };
+    peer.on("open", id => { myPeerId = id; fin(true); });
+    peer.on("error", () => { if (!myPeerId) fin(false); });
+    setTimeout(() => fin(!!myPeerId), 9000);
+  });
+  if (!opened || !myPeerId) {
+    PG42.lastPhase = "fallback";
+    dropPeer();
+    if (!N.searching) N._lobbyAbort = true; else N.searching = false;
+    return false;
+  }
+  if (!N.searching) { N._lobbyAbort = true; return false; } // 登録中に「切断」が押された
+
+  const joinRes = await post("/lobby/join", { clientId: clientId, peerId: myPeerId, name: myName });
+  if (!joinRes || !joinRes.ok) {
+    PG42.lastPhase = "fallback";
+    dropPeer();
+    if (!N.searching) N._lobbyAbort = true; else N.searching = false;
+    return false;
+  }
+  if (!N.searching) { N._lobbyAbort = true; N.lobbyLeave(); return false; }
+  if (joinRes.claimed) claimed = true;
+  PG42.lastPhase = claimed ? "claimed" : "waiting";
+
+  const DEADLINE = Date.now() + PG42.LOBBY_MS;
+  let lastBeat = Date.now();
+  while (N.searching && !N.active && !matched && Date.now() < DEADLINE) {
+    await sleep(PG42.POLL_MS);
+    if (!N.searching || matched || N.active) break;
+    if (Date.now() - lastBeat >= PG42.BEAT_MS) {
+      lastBeat = Date.now();
+      post("/lobby/join", { clientId: clientId, peerId: myPeerId, name: myName })
+        .then(j => { if (j && j.claimed && !claimed) { claimed = true; PG42.lastPhase = "claimed"; } });
+    }
+    if (claimed) {
+      // 誰かが自分を見つけて接続してきている。自分からは探さず、接続を待つ
+      N.status("ランダム対戦: 相手が見つかりました。接続してきています…");
+      continue;
+    }
+    let j = null;
+    try {
+      const r = await fetch(api + "/lobby/find?clientId=" + encodeURIComponent(clientId));
+      j = await r.json();
+    } catch (e) { j = null; }
+    if (!j || !j.ok || !j.found || !j.peerId || j.peerId === myPeerId) continue;
+    // 見つけた側（自分）がゲストとして、待っていた相手の ID へ直接つなぐ
+    PG42.lastPhase = "guest-connect";
+    guestTrying = true;
+    const okConn = await new Promise(resolve => {
+      let done = false;
+      const fin = v => { if (!done) { done = true; resolve(v); } };
+      let conn;
+      try { conn = peer.connect(j.peerId, { reliable: true }); } catch (e) { fin(false); return; }
+      const to = setTimeout(() => fin(false), 12000);
+      conn.on("open", () => {
+        if (done) { try { conn.close(); } catch (e) { /* 済み */ } return; }
+        clearTimeout(to);
+        N.role = "guest";
+        N.peerJsAttach(conn);
+        N.send(Object.assign({ type: "hello" }, N.myProfile()));
+        N.status("ランダム対戦: 相手が見つかりました！ あなたは🔵PLAYER 2。ホストの開始を待っています");
+        N.lobbyLeave();
+        fin(true);
+      });
+      conn.on("error", () => { clearTimeout(to); fin(false); });
+    });
+    guestTrying = false;
+    if (okConn) { matched = true; break; }
+    // つながらなかった相手は Worker 側で待機リストから消えている。残り時間は待機を続ける
+    PG42.lastPhase = "waiting";
+  }
+
+  if (matched || N.active) {
+    PG42.lastPhase = "matched";
+    N.searching = false;
+    PG33.renderNet();
+    return true;
+  }
+  if (!N.searching) { N._lobbyAbort = true; return false; } // 「切断」で中断された
+  // 時間切れ: ロビーを離れて予備方式（席サイクル＋MQTT）へ
+  N.lobbyLeave();
+  dropPeer();
+  N.searching = false;
+  PG42.lastPhase = "fallback";
+  return false;
+};
+
+// ランダム対戦の入口: まずロビーで探し、ダメなら従来方式へ
+(function () {
+  const N = PG33.net;
+  const oRand = N.randomMatch.bind(N);
+  N.randomMatch = async function () {
+    let ok = false;
+    try { ok = await N.lobbyMatch(); } catch (e) { ok = false; /* ロビー側の失敗は予備方式で吸収する */ }
+    if (ok || N.active) return;
+    if (N._lobbyAbort) return; // 「切断」で中断された時は予備方式へ進まない
+    return oRand();
+  };
+})();
+
+// 検証用フック（v42）
+window.__pg42 = {
+  version: "v42",
+  phase: () => PG42.lastPhase,
+  lobbyMs: () => PG42.LOBBY_MS,
+  setLobbyMs: ms => { if (ms > 0) PG42.LOBBY_MS = ms; }
 };
 
 // ============================================================
