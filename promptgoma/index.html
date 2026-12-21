@@ -16253,19 +16253,29 @@ const PG36 = {
     // 対戦結果の送信。失敗（オフライン・429・サーバーエラー）は静かに諦める
     if (!pg36RankEnabled()) return; // ランキング未接続（仮値）の間は送信しない
     if (typeof fetch !== "function") return;
-    const first = !this.store.notice;
-    let body;
-    try { body = JSON.stringify(this.payload()); } catch (e) { return; }
-    fetch(this.apiBase() + "/score", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: body
-    }).then(r => {
-      if (first && r && r.ok) {
-        this.store.notice = true;
-        this.save();
-        this.showFirstNotice();
-      }
+    // v44: 本人確認の登録（旧記録ロック時のID移行を含む）が終わってから、
+    // その時点のIDで中身を作り直して秘密付きで送る。背景処理なので見切りは長め。
+    // 登録に失敗しても送信は試す（サーバー側は記録なし＋秘密ならその場で登録する）
+    const auth = (window.PG43 && PG43.ensureAuth) ? PG43.ensureAuth(15000) : Promise.resolve(false);
+    auth.then(() => {
+      const first = !this.store.notice;
+      let body;
+      try {
+        const p = this.payload();
+        if (window.PG43) p.secret = PG43.secret();
+        body = JSON.stringify(p);
+      } catch (e) { return; }
+      fetch(this.apiBase() + "/score", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: body
+      }).then(r => {
+        if (first && r && r.ok) {
+          this.store.notice = true;
+          this.save();
+          this.showFirstNotice();
+        }
+      }).catch(() => { /* 静かに失敗 */ });
     }).catch(() => { /* 静かに失敗 */ });
   },
   showFirstNotice() {
@@ -16481,7 +16491,7 @@ PG33.net.lobbyLeave = function () {
   try {
     fetch(PG36.apiBase() + "/lobby/leave", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ clientId: PG36.playerId() })
+      body: JSON.stringify({ clientId: PG36.playerId(), secret: (window.PG43 ? PG43.secret() : undefined) }) // v44
     }).catch(() => { /* 静かに失敗 */ });
   } catch (e) { /* 静かに失敗 */ }
 };
@@ -16499,6 +16509,8 @@ PG33.net.lobbyMatch = async function () {
   if (typeof Peer === "undefined" || typeof fetch !== "function" || !pg36RankEnabled()) return false;
   const api = PG36.apiBase();
   const clientId = PG36.playerId();
+  // v44: 探索中は開始時点のIDと秘密の組を固定する（途中でID移行が完了しても組がずれない）
+  const mySecret = window.PG43 ? PG43.secret() : undefined;
   const myName = String(nameState[0] || "").slice(0, 12) || "ゲスト";
   const post = (path, body) => fetch(api + path, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
@@ -16552,7 +16564,7 @@ PG33.net.lobbyMatch = async function () {
   }
   if (!N.searching) { N._lobbyAbort = true; return false; } // 登録中に「切断」が押された
 
-  const joinRes = await post("/lobby/join", { clientId: clientId, peerId: myPeerId, name: myName, exclude: (window.PG43 ? PG43.blockIds() : []) });
+  const joinRes = await post("/lobby/join", { clientId: clientId, peerId: myPeerId, name: myName, secret: mySecret, exclude: (window.PG43 ? PG43.blockIds() : []) });
   if (!joinRes || !joinRes.ok) {
     PG42.lastPhase = "fallback";
     dropPeer();
@@ -16570,7 +16582,7 @@ PG33.net.lobbyMatch = async function () {
     if (!N.searching || matched || N.active) break;
     if (Date.now() - lastBeat >= PG42.BEAT_MS) {
       lastBeat = Date.now();
-      post("/lobby/join", { clientId: clientId, peerId: myPeerId, name: myName, exclude: (window.PG43 ? PG43.blockIds() : []) })
+      post("/lobby/join", { clientId: clientId, peerId: myPeerId, name: myName, secret: mySecret, exclude: (window.PG43 ? PG43.blockIds() : []) })
         .then(j => { if (j && j.claimed && !claimed) { claimed = true; PG42.lastPhase = "claimed"; } });
     }
     if (claimed) {
@@ -16580,7 +16592,12 @@ PG33.net.lobbyMatch = async function () {
     }
     let j = null;
     try {
-      const r = await fetch(api + "/lobby/find?clientId=" + encodeURIComponent(clientId));
+      // v44: 秘密付きPOST（秘密をURLに載せない）。旧Workerのままなら404なので旧GETへ落とす
+      let r = await fetch(api + "/lobby/find", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clientId: clientId, secret: mySecret })
+      });
+      if (r && r.status === 404) r = await fetch(api + "/lobby/find?clientId=" + encodeURIComponent(clientId));
       j = await r.json();
     } catch (e) { j = null; }
     if (!j || !j.ok || !j.found || !j.peerId || j.peerId === myPeerId) continue;
@@ -17795,9 +17812,11 @@ function loadPg43() {
 function pg43ValidId(v) { return /^[A-Za-z0-9_-]{8,64}$/.test(String(v || "")); }
 
 const PG43 = {
-  version: "v43",
+  version: "v44",
   store: loadPg43(),
   _authOk: false,
+  _authPromise: null,   // v44: 進行中の登録（同時呼び出しを1本に束ねる）
+  _authMigrated: false, // v44: ID移行は1回だけ
   _safetySig: "",
   save() { try { localStorage.setItem(PG43_KEY, JSON.stringify(this.store)); } catch (e) { /* 保存できない環境では今回だけ有効 */ } },
   blockIds() { return (this.store.blocks || []).map(b => b.id).filter(pg43ValidId).slice(0, 200); },
@@ -17813,15 +17832,34 @@ const PG43 = {
   },
   // Worker へ秘密のハッシュを初回登録する（失敗しても対戦は止めない。
   // 旧 Worker のままなら 404 で静かに失敗し、対戦は今までどおり動く）
-  ensureAuth() {
+  // v44: 409（本人確認の登録前に作られた旧記録のロック）または 403（秘密の不一致）なら、
+  // 端末側のレート・勝敗・図鑑・ブロック等を全部保ったままIDと秘密を静かに新しくして
+  // 登録し直す。遊ぶ人は何も制限されない。旧記録はサーバーに凍結されたまま残るため、
+  // ランキングに旧記録と新記録が重複表示される可能性がある。移行は1回だけで、
+  // 通信失敗・404・400 では移行しない
+  ensureAuth(waitMs) {
     if (this._authOk || typeof fetch !== "function" || !pg36RankEnabled()) return Promise.resolve(this._authOk);
-    // 登録で対戦の開始を待たせすぎない（3秒で見切る。削除の時は失敗として伝わる）
-    const req = fetch(PG36.apiBase() + "/auth", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: PG36.playerId(), secret: this.secret() })
-    }).then(r => { this._authOk = !!(r && r.ok); return this._authOk; })
-      .catch(() => false);
-    return Promise.race([req, new Promise(r => setTimeout(() => r(this._authOk), 3000))]);
+    if (!this._authPromise) {
+      const attempt = () => fetch(PG36.apiBase() + "/auth", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: PG36.playerId(), secret: this.secret() })
+      });
+      this._authPromise = attempt().then(r => {
+        if (r && (r.status === 409 || r.status === 403) && !this._authMigrated) {
+          this._authMigrated = true;
+          PG36.store.pid = pg36GenId();
+          PG36.store.dsec = ""; // secret() が新しく作る
+          PG36.cache = null;
+          PG36.save();
+          return attempt();
+        }
+        return r;
+      }).then(r => { this._authOk = !!(r && r.ok); return this._authOk; })
+        .catch(() => false)
+        .then(v => { this._authPromise = null; return v; });
+    }
+    // 登録で対戦の開始を待たせすぎない（既定3秒で見切る。処理自体は裏で続く）
+    return Promise.race([this._authPromise, new Promise(r => setTimeout(() => r(this._authOk), waitMs || 3000))]);
   },
 
   // ---- 画面の部品（モーダル1枚を使い回す） ----
@@ -17994,6 +18032,8 @@ const PG43 = {
     this.store.blocks = []; this.store.lastOpp = null; // ルールへの同意は残す
     this.save();
     this._authOk = false;
+    this._authPromise = null;
+    this._authMigrated = false;
     this.renderSafety(true);
   },
 
@@ -18008,7 +18048,7 @@ const PG43 = {
     const sig = JSON.stringify([this.store.agreed, blocks, opp]);
     if (!force && sig === this._safetySig) return; // 同じ内容なら描き直さない（操作中の中断防止）
     this._safetySig = sig;
-    let html = "<div class='mp-cap' style='margin-top:14px'>🛡 ネット対戦の安全設定（v43）</div>" +
+    let html = "<div class='mp-cap' style='margin-top:14px'>🛡 ネット対戦の安全設定（v44）</div>" +
       "<div class='mp-note'>嫌な相手は通報・ブロックできます。ブロックした相手とはランダムでマッチしません。</div>" +
       "<button type='button' class='mp-btn sub' id='pg43-rules'>📜 ネット対戦のルールを見る</button>";
     if (opp) {
@@ -18146,9 +18186,9 @@ PG43.renderSafety(true);
 // （オフラインだけの端末にIDを新しく作ることはしない）
 if (PG36.store.pid) PG43.ensureAuth();
 
-// 検証用フック（v43。削除用の秘密は出さない）
+// 検証用フック（v43で追加、v44でも同じ。秘密は出さない）
 window.__pg43 = {
-  version: "v43",
+  version: "v44",
   check: s => pg43CheckText(s),
   normalize: s => pg43Normalize(s),
   checkMine: () => PG43.checkMine(),
