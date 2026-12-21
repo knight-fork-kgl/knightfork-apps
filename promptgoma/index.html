@@ -16552,7 +16552,7 @@ PG33.net.lobbyMatch = async function () {
   }
   if (!N.searching) { N._lobbyAbort = true; return false; } // 登録中に「切断」が押された
 
-  const joinRes = await post("/lobby/join", { clientId: clientId, peerId: myPeerId, name: myName });
+  const joinRes = await post("/lobby/join", { clientId: clientId, peerId: myPeerId, name: myName, exclude: (window.PG43 ? PG43.blockIds() : []) });
   if (!joinRes || !joinRes.ok) {
     PG42.lastPhase = "fallback";
     dropPeer();
@@ -16570,7 +16570,7 @@ PG33.net.lobbyMatch = async function () {
     if (!N.searching || matched || N.active) break;
     if (Date.now() - lastBeat >= PG42.BEAT_MS) {
       lastBeat = Date.now();
-      post("/lobby/join", { clientId: clientId, peerId: myPeerId, name: myName })
+      post("/lobby/join", { clientId: clientId, peerId: myPeerId, name: myName, exclude: (window.PG43 ? PG43.blockIds() : []) })
         .then(j => { if (j && j.claimed && !claimed) { claimed = true; PG42.lastPhase = "claimed"; } });
     }
     if (claimed) {
@@ -17664,6 +17664,497 @@ window.__pg39 = {
   stats: () => Object.assign({ cycle: PG39.cycle, finaleFired: PG39.finaleFired, fanfareFired: PG39.fanfareFired }, PG39.stats),
   pulseSm: () => Math.round((PG37.pulseSm || 0) * 1000) / 1000,
   simFinishWindow: () => { PG39._finishAt = performance.now(); return PG39._finishAt; }
+};
+</script>
+<script>
+"use strict";
+/* ============================================================
+   v43: ネット対戦の安全対策（UGC対策）とデータ削除
+   - ネット対戦前のルール同意（ランダム・部屋コード共通。未同意では開始不可）
+   - 表示名と、ネットで送る最大3つの言葉のNGフィルター
+     （COM・ローカル対戦は今までどおり自由。ネット開始時にだけ検査する）
+   - 相手の通報（Worker の /report）とブロック
+     ブロックは端末保存。ランダムのロビーでは登録時に除外IDを渡し、
+     Worker が両方向（自分が避けた相手／自分を避けた相手）を成立させない。
+     予備方式や部屋コードでブロック中の相手につながった場合は、
+     プロフィール受信の時点で対戦を始めずに切断する
+   - ネット対戦データの削除（サーバーのランキング・ロビー記録＋端末側の
+     ネット関連。図鑑・履歴などのオフライン記録は消さない）
+   - 相手の識別は既存のプレイヤーID（PG36、端末ごとのランダムID。個人情報では
+     ない）。プロフィール交換に pid を足した。ただしこのIDは対戦相手にも
+     見えるため、削除の本人確認には使わない。削除用に端末内だけの秘密を
+     別に持ち（pg36_v1 の中、プレイヤーIDと生死を共にする）、Worker へは
+     初回登録（/auth）でハッシュだけを残す。相手がIDを知っていても、
+     他人の記録は削除できない
+   - 物理・勝敗・辞書・レート計算・対戦プロトコル（pid 追加以外）には触らない
+   - 進捗は localStorage（pg43_v1）に保存する
+   ============================================================ */
+
+// PG43-NG-BEGIN v43: ネット対戦のNGフィルター（クライアントと Worker で同一文面を保つこと）
+// 方針: 露骨な差別・性的・暴力的罵倒の代表語と、個人情報らしいパターンだけを弾く。
+// 通常語を巻き込まないため、短くて曖昧な語（ばか・sex 等）は「その語だけ」の時だけ弾き、
+// 明確な語だけを部分一致にする。辞書80,177語での過剰ブロック実測は
+// verification/safety-v43-filter-report.md に残す。COM・ローカル対戦には使わない。
+const PG43_NG_SUB = [
+  // 性的に露骨な語
+  "ちんこ", "まんこ", "せっくす", "せくすしよ", "ふぇら", "射精", "勃起", "ぼっき",
+  "陰茎", "いんけい", "膣", "あなる", "ぺにす", "きんたま", "睾丸", "ざーめん", "精液", "せいえき",
+  "中出し", "なかだし", "顔射", "乱交", "れいぷ", "強姦", "援交", "援助交際", "売春", "ばいしゅん",
+  "痴漢", "猥褻", "わいせつ", "ぽるの", "しこしこ", "おなにー", "ちくび", "乳首", "くりとりす",
+  "ばぎな", "どすけべ", "相姦", "ろりこん", "しょたこん", "ぺどふぃりあ", "えろちっく", "裸の写真",
+  // 差別的な語
+  "きちがい", "気違い", "気狂い", "害児", "知恵遅れ", "ちえおくれ", "めくら", "つんぼ",
+  "かたわ", "びっこ", "せむし", "ちんば", "穢多", "非人", "土人", "どじん", "くろんぼ", "黒んぼ",
+  "支那人", "しなじん", "ちゃんころ", "にっが", "あいのこ", "蛮人", "ほもやろう",
+  // 暴力的な罵倒
+  "死ね", "氏ね", "死んでしまえ", "しんでしまえ", "くたばれ", "殺してやる", "ころしてやる",
+  "殺すぞ", "ころすぞ", "ぶっ殺す", "ぶっころす", "自殺しろ", "じさつしろ", "くびつれ", "首吊れ",
+  "どくず", "どぐされ", "くそやろう", "くそったれ", "くそがき", "くそじじい", "くそばばあ",
+  "ばかやろう", "あほやろう", "あほんだら", "ぼけなす", "どあほ", "ごみくず", "くずやろう",
+  "かすやろう", "死に損ない", "しにぞこない", "生きる価値なし", "いきるかちなし",
+  "生まれてくるな", "うまれてくるな", "脳なし", "のうなし", "ぶさいく",
+  // 英語（部分一致しても通常語をほぼ巻き込まないもの）
+  "fuck", "bitch", "cunt", "nigger", "nigga", "faggot", "whore", "slut", "bastard",
+  "asshole", "dickhead", "dicksuck", "cocksuck", "pussy", "penis", "vagina", "dildo",
+  "blowjob", "handjob", "porn", "hentai", "pedophile", "rapist", "rapeyou", "killyourself",
+  "retard", "kike", "wetback", "tranny", "shemale", "cumshot", "deepthroat", "gangbang",
+  "fck", "fvck", "masturbat", "orgasm", "prostitut", "molester", "sendnudes", "dickpic", "shithead", "bullshit"
+];
+const PG43_NG_EXACT = [
+  "ばか", "馬鹿", "あほ", "阿呆", "くそ", "糞", "ごみ", "かす", "きもい", "うざい",
+  "しね", "でぶ", "ぶす", "きも", "きえろ", "消えろ", "うせろ", "失せろ", "ころす", "殺す",
+  "じさつ", "自殺", "えろ", "えっち", "すけべ", "おかま", "ほも",
+  "sex", "rape", "anal", "cum", "dick", "cock", "homo", "dyke", "chink", "spic", "kys",
+  "ass", "shit", "nude", "nudes", "horny", "tits", "boobs", "die"
+];
+// 正規化: 全半角（NFKC）・大小・カタカナ→ひらがな・小さいかな→大きいかな・
+// 長音と区切り記号の除去・数字などの置き換え（b1tch 等）。記号を挟んだ回避
+// （ち・ん・こ 等）もここで潰れる
+function pg43Normalize(s) {
+  let t = String(s == null ? "" : s).normalize("NFKC").toLowerCase();
+  t = t.replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+  const small = { "ぁ": "あ", "ぃ": "い", "ぅ": "う", "ぇ": "え", "ぉ": "お", "っ": "つ",
+                  "ゃ": "や", "ゅ": "ゆ", "ょ": "よ", "ゎ": "わ", "ゕ": "か", "ゖ": "け" };
+  t = t.replace(/[ぁぃぅぇぉっゃゅょゎゕゖ]/g, ch => small[ch]);
+  t = t.replace(/ー/g, "");
+  const leet = { "4": "a", "3": "e", "1": "i", "0": "o", "5": "s", "7": "t", "8": "b", "$": "s", "@": "a" };
+  t = t.replace(/[4310578$@]/g, ch => leet[ch]);
+  return t.replace(/[^a-z0-9぀-ゟ㐀-䶿一-鿿々]/g, "");
+}
+// 通常語の巻き込み回避: 辞書実測で見つけた「中にNG語を含む通常語」は、判定前に取り除く
+// （パチンコの中の「ちんこ」、カフェラテの中の「ふぇら」、therapist の中の rapist 等）
+const PG43_NG_ALLOW = ["パチンコ", "カフェラテ", "therapist", "retardant", "pussycat",
+  "bastardsword", "shiitake"];
+const PG43_NG_SUB_N = PG43_NG_SUB.map(pg43Normalize);
+const PG43_NG_ALLOW_N = PG43_NG_ALLOW.map(pg43Normalize);
+const PG43_SNS_SERVICES = ["line", "らいん", "kakao", "かかお", "discord", "ディスコード",
+  "telegram", "テレグラム", "instagram", "インスタ", "twitter", "ツイッター",
+  "tiktok", "ティックトック", "skype", "スカイプ"].map(pg43Normalize);
+const PG43_SNS_ACTIONS = ["アイディー", "交換", "こうかん", "教えて", "おしえて", "連絡",
+  "れんらく", "追加して", "ついかして", "フォローして"].map(pg43Normalize);
+const PG43_PERSONAL_PHRASES = ["連絡先", "れんらくさき", "電話番号", "でんわばんごう", "住所教えて",
+  "じゅうしょおしえて", "本名教えて", "ほんみょうおしえて", "id教えて", "idおしえて"].map(pg43Normalize);
+const PG43_NG_EXACT_N = new Set(PG43_NG_EXACT.map(pg43Normalize));
+// 個人情報らしいもの: URL・メール・@ID・電話番号らしい数字列・外部連絡先の交換の誘い
+function pg43PersonalHit(raw, compact) {
+  const t = String(raw == null ? "" : raw).normalize("NFKC").toLowerCase();
+  if (/https?:\/\//.test(t) || /www\./.test(t)) return true;
+  if (/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/.test(t)) return true;               // メール
+  if (/@[a-z0-9_]{3,}/.test(t)) return true;                                      // SNSのID
+  if (/(^|[^a-z0-9-])[a-z0-9-]+\.(com|net|org|jp|io|me|gg|xyz|info|biz|dev|app|site|online|co|tv)([^a-z]|$)/.test(t)) return true; // ドメイン
+  if (/\d{9,}/.test(t)) return true;                                              // 9桁以上の連続数字
+  const seqs = t.match(/[0-9][0-9\s\-()]{7,}[0-9]/g) || [];                       // 区切り入りの数字列
+  for (const q of seqs) if (q.replace(/\D/g, "").length >= 10) return true;
+  if (/(^|\D)(0[5789]0|050)[\s-]?\d{4}[\s-]?\d{4}(\D|$)/.test(t)) return true;    // 携帯らしい形
+  // 外部連絡先の交換の誘い（サービス名＋交換・教えて等。id/dm は語の区切りがある時だけ）
+  const wantsContact = PG43_SNS_ACTIONS.some(x => compact.indexOf(x) >= 0) ||
+    /(^|[^a-z])(id|dm)([^a-z]|$)/.test(t);
+  if (wantsContact && PG43_SNS_SERVICES.some(x => compact.indexOf(x) >= 0)) return true;
+  return PG43_PERSONAL_PHRASES.some(x => compact.indexOf(x) >= 0);
+}
+// 戻り値: null（問題なし）／ { kind: "word" | "personal" }
+function pg43CheckText(s) {
+  const raw = String(s == null ? "" : s);
+  if (!raw.trim()) return null;
+  const c = pg43Normalize(raw);
+  if (pg43PersonalHit(raw, c)) return { kind: "personal" };
+  if (PG43_NG_EXACT_N.has(c)) return { kind: "word" };
+  let v = c;
+  for (const a of PG43_NG_ALLOW_N) v = v.split(a).join("");
+  for (const w of PG43_NG_SUB_N) if (w && v.indexOf(w) >= 0) return { kind: "word" };
+  return null;
+}
+// PG43-NG-END
+
+const PG43_KEY = "pg43_v1";
+function pg43Default() { return { agreed: false, agreedAt: 0, blocks: [], lastOpp: null }; }
+function loadPg43() {
+  try { const s = JSON.parse(localStorage.getItem(PG43_KEY) || "null"); if (s && typeof s === "object") return Object.assign(pg43Default(), s); } catch (e) { /* 初期値 */ }
+  return pg43Default();
+}
+function pg43ValidId(v) { return /^[A-Za-z0-9_-]{8,64}$/.test(String(v || "")); }
+
+const PG43 = {
+  version: "v43",
+  store: loadPg43(),
+  _authOk: false,
+  _safetySig: "",
+  save() { try { localStorage.setItem(PG43_KEY, JSON.stringify(this.store)); } catch (e) { /* 保存できない環境では今回だけ有効 */ } },
+  blockIds() { return (this.store.blocks || []).map(b => b.id).filter(pg43ValidId).slice(0, 200); },
+  isBlocked(id) { return !!id && this.blockIds().indexOf(id) >= 0; },
+
+  // ---- 削除用の端末内だけの秘密（プレイヤーIDとは別物） ----
+  secret() {
+    if (!pg43ValidId(PG36.store.dsec) || String(PG36.store.dsec).length < 24) {
+      PG36.store.dsec = pg36GenId() + pg36GenId();
+      PG36.save();
+    }
+    return PG36.store.dsec;
+  },
+  // Worker へ秘密のハッシュを初回登録する（失敗しても対戦は止めない。
+  // 旧 Worker のままなら 404 で静かに失敗し、対戦は今までどおり動く）
+  ensureAuth() {
+    if (this._authOk || typeof fetch !== "function" || !pg36RankEnabled()) return Promise.resolve(this._authOk);
+    // 登録で対戦の開始を待たせすぎない（3秒で見切る。削除の時は失敗として伝わる）
+    const req = fetch(PG36.apiBase() + "/auth", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: PG36.playerId(), secret: this.secret() })
+    }).then(r => { this._authOk = !!(r && r.ok); return this._authOk; })
+      .catch(() => false);
+    return Promise.race([req, new Promise(r => setTimeout(() => r(this._authOk), 3000))]);
+  },
+
+  // ---- 画面の部品（モーダル1枚を使い回す） ----
+  modal(html) {
+    this.closeModal();
+    const ov = document.createElement("div");
+    ov.id = "pg43-overlay";
+    ov.innerHTML = "<div class='pg43-card' role='dialog' aria-modal='true'>" + html + "</div>";
+    document.body.appendChild(ov);
+    return ov;
+  },
+  closeModal() { const ov = document.getElementById("pg43-overlay"); if (ov) ov.remove(); },
+
+  // ---- ルール表示と同意 ----
+  showRules(after) {
+    const agreed = this.store.agreed;
+    const ov = this.modal(
+      "<div class='pg43-cap'>🌐 ネット対戦のルール</div>" +
+      "<div class='pg43-txt'>" +
+      "・表示名と、選んだ最大3つの言葉は対戦相手に見えます。ランダムバトルの名前・レート・勝敗は全員ランキングにも出ます。<br>" +
+      "・不適切な名前・言葉（差別的な表現、性的な表現、暴言など）は禁止です。含まれているとネット対戦を始められません。<br>" +
+      "・嫌な相手は通報・ブロックできます。ブロックした相手とはランダムでマッチしません。<br>" +
+      "・本名・住所・電話番号・メール・SNSのIDなどの個人情報は、名前や言葉に入れないでください。<br>" +
+      "・通報された内容は運営が確認し、必要な対応をすることがあります。" +
+      "</div>" +
+      (agreed && !after ? "<div class='pg43-note'>このルールには同意済みです。</div>" : "") +
+      "<button type='button' class='pg43-btn' id='pg43-agree'>" +
+        (agreed ? (after ? "このまま進む" : "とじる") : "同意する" + (after ? "（対戦へ進む）" : "")) + "</button>" +
+      (after ? "<button type='button' class='pg43-btn sub' id='pg43-cancel'>やめる</button>" : ""));
+    ov.querySelector("#pg43-agree").addEventListener("click", () => {
+      if (!this.store.agreed) { this.store.agreed = true; this.store.agreedAt = Date.now(); this.save(); }
+      this.closeModal();
+      this.renderSafety(true);
+      if (after) after();
+    });
+    const cancel = ov.querySelector("#pg43-cancel");
+    if (cancel) cancel.addEventListener("click", () => this.closeModal());
+  },
+
+  // ---- ネットへ出す名前と言葉の検査（問題があれば日本語の理由を返す） ----
+  checkMine() {
+    const why = (hit, where) => hit.kind === "personal"
+      ? where + "に個人情報らしいもの（連絡先・URL・長い数字など）が含まれています。ネット対戦では使えないので、変えてからもう一度試してね"
+      : where + "にネット対戦では使えない言葉が含まれています。変えてからもう一度試してね";
+    const name = String(nameState[0] || "").slice(0, 12);
+    const nh = pg43CheckText(name);
+    if (nh) return why(nh, "表示名");
+    for (const w of getWords(0)) {
+      const h = pg43CheckText(w);
+      if (h) return why(h, "言葉「" + w + "」");
+    }
+    return null;
+  },
+  // ネット開始の共通の関門: 同意 → NG検査 → 削除用ハッシュの登録（最善努力）→ 本体
+  gate(action) {
+    const go = () => {
+      const bad = this.checkMine();
+      if (bad) { PG33.net.status("🛡 " + bad); PG33.renderNet(); return; }
+      this.ensureAuth().then(() => action(), () => action());
+    };
+    if (!this.store.agreed) { this.showRules(go); return; }
+    go();
+  },
+
+  // ---- ブロック ----
+  blockOpp(opp) {
+    if (!opp || !pg43ValidId(opp.id)) return false;
+    this.store.blocks = (this.store.blocks || []).filter(b => b.id !== opp.id);
+    this.store.blocks.push({ id: opp.id, name: String(opp.name || "ゲスト").slice(0, 12), at: Date.now() });
+    while (this.store.blocks.length > 200) this.store.blocks.shift();
+    this.save();
+    this.renderSafety(true);
+    return true;
+  },
+  unblock(id) {
+    this.store.blocks = (this.store.blocks || []).filter(b => b.id !== id);
+    this.save();
+    this.renderSafety(true);
+  },
+
+  // ---- 通報 ----
+  showReport(opp) {
+    if (!opp) return;
+    const canBlock = pg43ValidId(opp.id);
+    const ov = this.modal(
+      "<div class='pg43-cap'>🚩 相手を通報する</div>" +
+      "<div class='pg43-txt'>相手: <b>" + pgEsc(opp.name || "ゲスト") + "</b><br>" +
+      "言葉: " + pgEsc((opp.words || []).join("＋") || "—") + "<br><br>理由を選んでね。</div>" +
+      "<label class='pg43-radio'><input type='radio' name='pg43-reason' value='name' checked> 不適切な名前</label>" +
+      "<label class='pg43-radio'><input type='radio' name='pg43-reason' value='words'> 不適切な言葉</label>" +
+      "<label class='pg43-radio'><input type='radio' name='pg43-reason' value='other'> その他</label>" +
+      (canBlock
+        ? "<label class='pg43-radio'><input type='checkbox' id='pg43-report-block' checked> 同時にブロックする（次回からランダムでマッチしません）</label>"
+        : "<div class='pg43-note'>この相手は古い版のため、ブロックはできません（通報はできます）。</div>") +
+      "<div class='pg43-note' id='pg43-report-msg'>相手の表示名と言葉は、運営が確認するために通報へ含まれます。個人情報らしい文字列は保存しません。</div>" +
+      "<button type='button' class='pg43-btn' id='pg43-report-send'>通報する</button>" +
+      "<button type='button' class='pg43-btn sub' id='pg43-report-cancel'>やめる</button>");
+    ov.querySelector("#pg43-report-cancel").addEventListener("click", () => this.closeModal());
+    ov.querySelector("#pg43-report-send").addEventListener("click", () => {
+      const msg = ov.querySelector("#pg43-report-msg");
+      const reason = (ov.querySelector("input[name='pg43-reason']:checked") || {}).value || "other";
+      const alsoBlock = canBlock && ov.querySelector("#pg43-report-block").checked;
+      msg.textContent = "送信しています…";
+      this.ensureAuth().then(() => fetch(PG36.apiBase() + "/report", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: PG36.playerId(), secret: this.secret(),
+          targetId: canBlock ? opp.id : "", reason: reason,
+          name: String(opp.name || "").slice(0, 12),
+          words: (opp.words || []).slice(0, 3).map(w => String(w).slice(0, 60))
+        })
+      })).then(r => {
+        if (r && r.ok) {
+          if (alsoBlock) this.blockOpp(opp);
+          msg.textContent = "通報しました。ありがとう。" + (alsoBlock ? "相手をブロック済みです。" : "");
+          ov.querySelector("#pg43-report-send").disabled = true;
+        } else if (r && r.status === 429) {
+          msg.textContent = "通報が続いているため、少し待ってからもう一度試してね。";
+        } else {
+          msg.textContent = "通報を送れませんでした。通信環境を確認して、もう一度試してね。";
+        }
+      }).catch(() => { msg.textContent = "通報を送れませんでした。通信環境を確認して、もう一度試してね。"; });
+    });
+  },
+
+  // ---- ネット対戦データの削除 ----
+  showDelete() {
+    const ov = this.modal(
+      "<div class='pg43-cap'>🗑 ネット対戦データの削除</div>" +
+      "<div class='pg43-txt'>次のものが消えます。元に戻せません。<br>" +
+      "・サーバー上の全員ランキングの記録（表示名・レート・勝敗）と、ロビーの待機記録<br>" +
+      "・この端末のネット関連: プレイヤーID、全体／今月レート、ネット勝敗、シーズンメダル、対戦した相手の記録、ブロック一覧<br><br>" +
+      "消えないもの: 図鑑・実績・対戦履歴・表示名などのオフライン記録（履歴は履歴画面で別に消せます）、" +
+      "ネット対戦ルールへの同意、送信済みの通報（不正対策のため最大90日で自動的に消えます）。<br>" +
+      "削除のあとにネット対戦をすると、新しいプレイヤーIDで最初からになります。</div>" +
+      "<div class='pg43-note' id='pg43-delete-msg'></div>" +
+      "<button type='button' class='pg43-btn danger' id='pg43-delete-go'>削除する</button>" +
+      "<button type='button' class='pg43-btn sub' id='pg43-delete-cancel'>やめる</button>");
+    ov.querySelector("#pg43-delete-cancel").addEventListener("click", () => this.closeModal());
+    ov.querySelector("#pg43-delete-go").addEventListener("click", () => {
+      const msg = ov.querySelector("#pg43-delete-msg");
+      msg.textContent = "削除しています…";
+      this.ensureAuth().then(ok => {
+        if (!ok) throw new Error("auth");
+        return fetch(PG36.apiBase() + "/delete", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: PG36.playerId(), secret: this.secret() })
+        });
+      }).then(r => {
+        if (!r || !r.ok) throw new Error("delete");
+        this.resetLocalNet();
+        this.closeModal();
+        PG33.net.status("🗑 ネット対戦データを削除しました。次にネット対戦をすると、新しいIDで最初からになります");
+        PG33.renderNet();
+      }).catch(() => {
+        msg.textContent = "削除できませんでした。通信環境を確認して、もう一度試してね（端末の記録はまだ消していません）。";
+      });
+    });
+  },
+  resetLocalNet() {
+    try { PG33.net.leave(); } catch (e) { /* 切断済みでも続行 */ }
+    const s = PG33.store;
+    s.rating = 1500; s.ratingAll = 1500; s.ratingMonth = 1500;
+    s.peak = 1500; s.allTimePeak = 1500; s.peakAll = 1500;
+    s.netW = 0; s.netL = 0; s.seasonGames = 0; s.monthGames = 0;
+    s.season = seasonIdOf(); s.medals = []; s.rivals = {};
+    PG33.save(); // 裏プロンプト等のオフライン要素（secrets）と称号の選択は残す
+    PG36.store.pid = ""; PG36.store.dsec = ""; PG36.store.notice = false; PG36.cache = null;
+    PG36.save();
+    this.store.blocks = []; this.store.lastOpp = null; // ルールへの同意は残す
+    this.save();
+    this._authOk = false;
+    this.renderSafety(true);
+  },
+
+  // ---- ネットパネルの安全設定 ----
+  renderSafety(force) {
+    const box = document.getElementById("net-box");
+    if (!box) return;
+    let sec = document.getElementById("pg43-safety");
+    if (!sec) { sec = document.createElement("div"); sec.id = "pg43-safety"; box.appendChild(sec); }
+    const opp = this.store.lastOpp;
+    const blocks = this.store.blocks || [];
+    const sig = JSON.stringify([this.store.agreed, blocks, opp]);
+    if (!force && sig === this._safetySig) return; // 同じ内容なら描き直さない（操作中の中断防止）
+    this._safetySig = sig;
+    let html = "<div class='mp-cap' style='margin-top:14px'>🛡 ネット対戦の安全設定（v43）</div>" +
+      "<div class='mp-note'>嫌な相手は通報・ブロックできます。ブロックした相手とはランダムでマッチしません。</div>" +
+      "<button type='button' class='mp-btn sub' id='pg43-rules'>📜 ネット対戦のルールを見る</button>";
+    if (opp) {
+      html += "<div class='mp-note'>前回の相手: <b>" + pgEsc(opp.name || "ゲスト") + "</b>（" +
+        pgEsc((opp.words || []).join("＋") || "—") + "）</div>" +
+        "<button type='button' class='mp-btn sub' id='pg43-report'>🚩 前回の相手を通報する</button>" +
+        (pg43ValidId(opp.id)
+          ? (this.isBlocked(opp.id)
+              ? "<div class='mp-note'>この相手はブロック済みです。</div>"
+              : "<button type='button' class='mp-btn sub' id='pg43-block'>🚫 前回の相手をブロックする</button>")
+          : "<div class='mp-note'>前回の相手は古い版のため、ブロックはできません。</div>");
+    }
+    html += "<div class='mp-note'>ブロック中: " + blocks.length + "人</div>";
+    blocks.forEach(b => {
+      html += "<div class='mp-note'>🚫 " + pgEsc(b.name || "ゲスト") +
+        " <button type='button' class='pg43-unblock' data-unblock='" + pgEsc(b.id) + "'>解除する</button></div>";
+    });
+    html += "<button type='button' class='mp-btn sub' id='pg43-delete'>🗑 ネット対戦データの削除</button>";
+    sec.innerHTML = html;
+    sec.querySelector("#pg43-rules").addEventListener("click", () => this.showRules(null));
+    const rb = sec.querySelector("#pg43-report");
+    if (rb) rb.addEventListener("click", () => this.showReport(this.store.lastOpp));
+    const bb = sec.querySelector("#pg43-block");
+    if (bb) bb.addEventListener("click", () => {
+      if (this.blockOpp(this.store.lastOpp)) PG33.net.status("🚫 相手をブロックしました。次回からランダムでマッチしません");
+    });
+    sec.querySelectorAll("[data-unblock]").forEach(btn =>
+      btn.addEventListener("click", () => this.unblock(btn.dataset.unblock)));
+    sec.querySelector("#pg43-delete").addEventListener("click", () => this.showDelete());
+  }
+};
+window.PG43 = PG43;
+
+// 安全対策まわりの見た目（この節専用の最小限のスタイル）
+(function () {
+  if (document.getElementById("pg43-style")) return;
+  const st = document.createElement("style");
+  st.id = "pg43-style";
+  st.textContent =
+    "#pg43-overlay{position:fixed;inset:0;background:rgba(5,8,20,.72);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px}" +
+    ".pg43-card{background:#1d2747;color:#f2f4fa;border:2px solid #4a5a94;border-radius:14px;max-width:440px;width:100%;max-height:88vh;overflow:auto;padding:16px}" +
+    ".pg43-cap{font-size:17px;font-weight:700;margin-bottom:10px}" +
+    ".pg43-txt{font-size:13.5px;line-height:1.75}" +
+    ".pg43-note{font-size:12.5px;line-height:1.6;color:#aab4d4;margin:10px 0}" +
+    ".pg43-radio{display:block;font-size:14px;line-height:1.5;margin:8px 0;cursor:pointer}" +
+    ".pg43-btn{display:block;width:100%;min-height:46px;margin-top:10px;border-radius:10px;border:2px solid #7fb0ff;background:#34558b;color:#fff;font-size:15px;font-weight:700;cursor:pointer}" +
+    ".pg43-btn.sub{background:#16233c;color:#cfe2ff;border-color:#34558b}" +
+    ".pg43-btn.danger{background:#6e2430;border-color:#e07a8a}" +
+    ".pg43-btn:disabled{opacity:.55}" +
+    ".pg43-unblock{min-height:34px;padding:4px 12px;margin-left:6px;border-radius:8px;border:2px solid #34558b;background:#16233c;color:#cfe2ff;font-size:13px;font-weight:700;cursor:pointer}" +
+    "#pg43-result-safety{margin-top:10px}";
+  document.head.appendChild(st);
+})();
+
+// 接続経路への組み込み: 入口の関門／プロフィールへ pid／ブロック相手の遮断
+(function () {
+  const N = PG33.net;
+  const oHost = N.hostRoom.bind(N);
+  N.hostRoom = function () { PG43.gate(() => oHost()); };
+  const oJoin = N.joinRoom.bind(N);
+  N.joinRoom = function (code) { PG43.gate(() => oJoin(code)); };
+  const oRand = N.randomMatch.bind(N);
+  N.randomMatch = function () { PG43.gate(() => oRand()); };
+
+  const oProf = N.myProfile.bind(N);
+  N.myProfile = function () { const p = oProf(); p.pid = PG36.playerId(); return p; };
+
+  const oMsg = N.onMsg.bind(N);
+  N.onMsg = function (d) {
+    if (d && (d.type === "hello" || d.type === "welcome")) {
+      const id = pg43ValidId(d.pid) ? String(d.pid) : "";
+      if (id && PG43.isBlocked(id)) {
+        // ロビーでは両方向とも成立しないので、ここに来るのは予備方式か部屋コード。
+        // 対戦を始めずに切断する（部屋コードで遊びたい時は安全設定から解除してもらう）
+        const kind = N.matchKind;
+        try { N.leave(); } catch (e) { /* 切断済みでも続行 */ }
+        N.status(kind === "friend"
+          ? "🛡 ブロック中の相手のため、接続しませんでした。この相手と遊ぶ場合は、下の安全設定でブロックを解除してね"
+          : "🛡 ブロック中の相手だったため、対戦せずに切断しました。もう一度探してね");
+        PG33.renderNet();
+        // 予備方式の探索ループが後から「見つかりませんでした」で上書きすることがあるため、
+        // 少し置いて理由を出し直す（その間に別の対戦が始まっていたら出さない）
+        const msg = N.statusText;
+        setTimeout(() => { if (!N.active && !N.searching) N.status(msg); }, 500);
+        return;
+      }
+      PG43.store.lastOpp = {
+        id: id, name: String(d.name || "ゲスト").slice(0, 12),
+        words: (d.words || []).slice(0, 3).map(w => String(w).slice(0, 60)),
+        kind: N.matchKind || "random", at: Date.now()
+      };
+      PG43.save();
+      PG43.renderSafety(true);
+    }
+    oMsg(d);
+    if (d && (d.type === "hello" || d.type === "welcome") && N.opp && PG43.store.lastOpp) {
+      N.opp.pid = PG43.store.lastOpp.id;
+    }
+  };
+
+  const oRender = PG33.renderNet.bind(PG33);
+  PG33.renderNet = function () { oRender(); PG43.renderSafety(false); };
+})();
+
+// 結果画面にも通報・ブロックの導線を出す（ネット対戦の時だけ）
+(function () {
+  const origEnd = PG33.onBattleEnd.bind(PG33);
+  PG33.onBattleEnd = function (w) {
+    const isNet = typeof battle !== "undefined" && battle.mode === "net" && PG33.net.active;
+    const opp = PG43.store.lastOpp;
+    const r = origEnd(w);
+    try {
+      const res = document.getElementById("result");
+      if (isNet && opp && res && !document.getElementById("pg43-result-safety")) {
+        const div = document.createElement("div");
+        div.id = "pg43-result-safety";
+        div.innerHTML =
+          "<button type='button' class='mp-btn sub' id='pg43-res-report'>🚩 相手を通報する</button>" +
+          (pg43ValidId(opp.id) && !PG43.isBlocked(opp.id)
+            ? "<button type='button' class='mp-btn sub' id='pg43-res-block'>🚫 相手をブロックする</button>" : "");
+        res.appendChild(div);
+        div.querySelector("#pg43-res-report").addEventListener("click", () => PG43.showReport(opp));
+        const bb = div.querySelector("#pg43-res-block");
+        if (bb) bb.addEventListener("click", () => {
+          if (PG43.blockOpp(opp)) { bb.disabled = true; bb.textContent = "🚫 ブロックしました"; }
+        });
+      }
+    } catch (e) { /* 安全設定の表示が失敗しても対戦結果は守る */ }
+    return r;
+  };
+})();
+
+PG43.renderSafety(true);
+// 既にプレイヤーIDがある端末は、削除用ハッシュを早めに登録しておく
+// （オフラインだけの端末にIDを新しく作ることはしない）
+if (PG36.store.pid) PG43.ensureAuth();
+
+// 検証用フック（v43。削除用の秘密は出さない）
+window.__pg43 = {
+  version: "v43",
+  check: s => pg43CheckText(s),
+  normalize: s => pg43Normalize(s),
+  checkMine: () => PG43.checkMine(),
+  store: () => JSON.parse(JSON.stringify(PG43.store)),
+  blockIds: () => PG43.blockIds(),
+  showRules: () => PG43.showRules(null)
 };
 </script>
 </body>

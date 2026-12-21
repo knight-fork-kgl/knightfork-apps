@@ -9,7 +9,7 @@
 <body>
 <h1>プライバシーポリシー（プロンプトゴマ）</h1>
 <p>最終更新日: 2026年12月21日</p>
-<p>「プロンプトゴマ」（以下、本アプリ）は、Knight Fork（以下、当方）が提供するスマートフォン向けゲームアプリです。本アプリはアカウント登録やログインなしで遊べます。COM対戦などのオフライン機能だけを使う場合、対戦やランキングのデータが当方のサーバーへ送られることはありません。対戦やランキングのデータが端末の外へ送られるのは、ネット対戦と全員ランキングを使う場合に限られます。ただし、ネット対戦用ライブラリの読み込みのため、アプリの起動時にjsDelivrへ接続する場合があります（第3項）。</p>
+<p>「プロンプトゴマ」（以下、本アプリ）は、Knight Fork（以下、当方）が提供するスマートフォン向けゲームアプリです。本アプリはアカウント登録やログインなしで遊べます。ネット対戦や全員ランキングを一度も使わず、COM対戦などのオフライン機能だけを使う場合、対戦やランキングのデータが当方のサーバーへ送られることはありません。対戦やランキングのデータが端末の外へ送られるのは、ネット対戦・全員ランキング・通報・データ削除を使う場合に限られます。ただし、ネット対戦用ライブラリの読み込みのためアプリの起動時にjsDelivrへ接続する場合があり、すでにプレイヤーIDがある端末では、データ削除の本人確認用の登録（第1項）のため、起動時に当方のサーバーへプレイヤーID等が送られる場合があります。</p>
 
 <h2>1. 当方のサーバー（ランキング・ロビー）に保存される情報</h2>
 <p>当方は、全員ランキングとランダム対戦の相手探し（ロビー）のために、Cloudflare Workers と Cloudflare KV 上で小さなサーバーを運営しています。</p>
@@ -20,24 +20,29 @@
 <li>全体レート、今月レート、ネット対戦の勝数・敗数</li>
 <li>サーバー側で付けられる記録: 対象年月、最終更新時刻、各レートに到達した時刻（同点の並び順のため）</li>
 </ul>
-<p>ランキングの上位表示では、表示名・レート・勝敗が他のプレイヤーにも表示されます。プレイヤーIDは順位表には表示されません。ランキング記録には自動的な有効期限はなく、削除のご希望への対応については第7項をご覧ください。ランキング画面を開くと、自分の順位を引くためにプレイヤーIDがサーバーへ送られます。</p>
+<p>ランキングの上位表示では、表示名・レート・勝敗が他のプレイヤーにも表示されます。プレイヤーIDは順位表には表示されません。ランキング記録には自動的な有効期限はありませんが、アプリ内の「ネット対戦データの削除」からいつでも削除できます（第7項）。ランキング画面を開くと、自分の順位を引くためにプレイヤーIDがサーバーへ送られます。</p>
 <p><strong>ロビー（ランダム対戦の相手探し）:</strong> ランダム対戦を探している間だけ、次の情報が一時的に保存されます。</p>
 <ul>
 <li>プレイヤーID、接続用の一時的なPeer ID、表示名（12文字まで）</li>
 <li>待機の登録時刻と最終ハートビート時刻</li>
+<li>ブロック中の相手のプレイヤーIDの一覧（最大200件。ブロックした相手とマッチしないためだけに使い、他のプレイヤーへ表示・返却されることはありません）</li>
 <li>対戦が成立したことを示す一時的なマーカー（成立相手のプレイヤーIDと時刻）</li>
 </ul>
-<p>待機情報は短時間（最大で約2分）で自動的に消え、成立マーカーも約1分で自動的に消えます。相手が見つかった場合、接続のためにあなたのPeer ID・表示名・プレイヤーIDが対戦相手の端末へ渡されます。</p>
+<p>待機情報（ブロック中のIDの一覧を含みます）は短時間（最大で約2分）で自動的に消え、成立マーカーも約1分で自動的に消えます。相手が見つかった場合、接続のためにあなたのPeer ID・表示名・プレイヤーIDが対戦相手の端末へ渡されます。</p>
+<p><strong>データ削除の本人確認用登録:</strong> プレイヤーIDは対戦相手にも渡るため、削除の本人確認にはIDだけを使いません。端末内でランダムに生成した削除用の秘密（あなたが入力するパスワードではありません）をHTTPSでサーバーへ送り、サーバーにはそのハッシュ値と登録時刻だけが、プレイヤーIDに結び付けて保存されます。秘密そのものはサーバーに保存されません。この登録は、ネット対戦の開始時などに行われ、すでにプレイヤーIDがある端末ではアプリの起動時にも行われる場合があります。</p>
+<p><strong>通報:</strong> 対戦相手を通報した場合に限り、通報者のプレイヤーID、相手のプレイヤーID（取得できている場合）、選んだ理由（不適切な名前／不適切な言葉／その他）、相手の表示名と選んだ言葉の記録（表示名12文字まで、言葉は最大3つ・各60文字まで）、通報時刻がサーバーへ送られ、保存されます。個人情報らしい文字列（連絡先・URL・長い数字など）と判定された表示名や言葉は、その文字列自体を保存せず、保存しなかった旨の表示に置き換えます。通報は運営が内容を確認し、必要な対応を検討するために使い、他のプレイヤーへ公開しません。通報記録は最大90日で自動的に消えます。連続した通報を抑えるため、通報者のプレイヤーIDと最終通報時刻も短時間保存されます（最大1時間）。</p>
+<p><strong>不適切な表示名・言葉のフィルター:</strong> ネット対戦を始める前に、表示名と選んだ言葉が端末内で検査され、差別的・性的・暴力的な代表語や、個人情報らしいパターン（連絡先・URL・長い数字など）が含まれるとネット対戦を始められません。表示名はサーバー側でも同じ基準で検査され、該当する場合はランキングやロビーへの登録を受け付けません。COM対戦や同じ端末での対戦にはこのフィルターを使いません。フィルターはすべての不適切な表現を網羅するものではなく、相手の表示名や言葉を受け取った側で伏せる仕組みもありません。嫌な相手には、通報とブロック（第2項）をご利用ください。</p>
 <p>当方のサーバーのコードは、IPアドレスを読み取って保存することはありません。ただし、通信の処理過程でCloudflareがIPアドレスや接続日時、端末・WebViewに関する技術情報（ユーザーエージェント等）を処理する場合があります。</p>
 
 <h2>2. ネット対戦で対戦相手へ送られる情報</h2>
 <p>ネット対戦（部屋コード対戦・ランダム対戦）は、端末同士が直接つながるWebRTC方式です。対戦相手の端末へ次の情報が送られ、相手の画面に表示されます。</p>
 <ul>
-<li>表示名、称号、全体レート・今月レート</li>
+<li>プレイヤーID（ブロックや通報で相手を識別するため）、表示名、称号、全体レート・今月レート</li>
 <li>選んだ最大3つの言葉、コマの調整値とスタイル</li>
 <li>対戦の進行に必要な情報（スタジアム、発射の強さと向き、コマの位置・角度・回転などの状態、勝敗と決着の種類、対戦後のレート）</li>
 </ul>
 <p>対戦相手の端末内には、対戦した相手の記録として、あなたの表示名・言葉・レート・勝敗が保存される場合があります。チャット機能はありませんが、表示名や言葉は自由入力で、相手に見えます。個人を特定できる情報（本名、住所、電話番号、学校名など）を表示名や言葉に入力しないでください。</p>
+<p>ネット対戦を初めて使うときは、ルールの確認と同意が必要です（同意したことは端末内にだけ保存されます）。相手をブロックすると、相手のプレイヤーID・表示名・ブロックした時刻があなたの端末内に保存され（最大200人）、ランダム対戦では互いにマッチしなくなります。部屋コード対戦や予備方式でブロック中の相手につながった場合は、対戦を始めずに切断します。ブロックは安全設定からいつでも解除できます。相手が古い版を使っている場合は、識別用のIDが無いためブロックできないことがあります（通報はできます）。</p>
 
 <h2>3. 接続のために使う外部サービス</h2>
 <p>ネット対戦の接続を確立するために、次の外部サービスを利用します。これらのサービスは、接続処理のためにIPアドレス、ポート番号、接続日時、一時的な接続ID、部屋コードや待機スロットに対応する識別子、WebRTCの接続情報（SDPやICE候補。IPアドレス等を含みます）、端末・WebViewに関する技術情報を処理する場合があります。各情報の取り扱いは、各サービス提供者のポリシーに従います。</p>
@@ -51,21 +56,24 @@
 <p>WebRTCの接続では、接続先の端末との間でIPアドレス等のネットワーク情報が交換されます。これは端末同士が直接通信するために必要な仕組みです。</p>
 
 <h2>4. 端末内にだけ保存される情報</h2>
-<p>表示名、言葉、レート、称号、実績、図鑑、対戦履歴、対戦した相手の記録、設定、プレイヤーIDなどのゲームデータは、端末内のWebViewストレージ（localStorage）に保存されます。第1項から第3項で説明した範囲を除き、これらが外部へ送られることはありません。アプリをアンインストールすると、通常、端末内のゲームデータは削除されます。ただし、全員ランキングに送信済みの記録はアンインストールでは消えません（第7項）。</p>
+<p>表示名、言葉、レート、称号、実績、図鑑、対戦履歴、対戦した相手の記録、前回の相手の記録（プレイヤーID・表示名・言葉・対戦の種類・時刻）、ブロック一覧、ネット対戦ルールへの同意とその時刻、設定、プレイヤーID、データ削除用の秘密などのゲームデータは、端末内のWebViewストレージ（localStorage）に保存されます。第1項から第3項で説明した範囲を除き、これらが外部へ送られることはありません。アプリをアンインストールすると、通常、端末内のゲームデータは削除されます。ただし、全員ランキングに送信済みの記録はアンインストールでは消えません（第7項）。</p>
 <p>「あいことば対戦」のコードや結果の画像・文章は、あなたが共有・コピーの操作をしたときにだけ、あなたが選んだ送り先へ渡ります。コードには選んだ言葉・調整値・スタイルが含まれます。</p>
 
 <h2>5. 収集しない情報、広告・解析、アプリ内購入</h2>
 <p>本アプリは、氏名（本名）、住所、電話番号、メールアドレス、生年月日、位置情報（GPS等）、連絡先、写真、カメラやマイクのデータを収集しません。アカウント登録もありません。広告配信SDK、アクセス解析SDK、広告IDは使用していません。Android版ではアプリ内購入を提供していません。要求する権限はインターネット接続とネットワーク状態の確認のみです。</p>
-<p>当方は、取得した情報を広告やマーケティングのために使ったり、第三者へ販売したりすることはありません。情報の利用は、ランキング表示、相手探し、ネット対戦の成立と進行、不正な連続送信の抑制といった、本アプリの機能の範囲に限られます。</p>
+<p>当方は、取得した情報を広告やマーケティングのために使ったり、第三者へ販売したりすることはありません。情報の利用は、ランキング表示、相手探し、ネット対戦の成立と進行、不適切な表示名・言葉の抑制、通報への対応、ブロックの適用、データ削除の本人確認、不正な連続送信の抑制といった、本アプリの機能の範囲に限られます。</p>
 
 <h2>6. 安全管理</h2>
 <p>当方のサーバーとの通信はHTTPS、シグナリングは暗号化されたWebSocket（WSS）、対戦データはWebRTCの暗号化通信を利用します。ただし、STUNなど接続確立のための一部のネットワーク情報の交換は暗号化されない場合があり、インターネット通信における完全な安全性を保証するものではありません。公開シグナリングサービスを経由する接続情報は、仕組み上、そのサービスや同じトピック・部屋コードを知る者から見える可能性があります。</p>
 
-<h2>7. データの削除のご希望</h2>
-<p>全員ランキングに保存された記録の削除をご希望の場合は、第10項の連絡先までご連絡ください。記録を特定するために、表示名やレートなどを伺う場合があります。特定できた記録は削除します。ロビーの待機情報は短時間で自動的に消えます。対戦相手の端末内に保存された記録や、外部サービスのログは、当方では削除できません。</p>
+<h2>7. データの削除</h2>
+<p>ネット対戦パネルの安全設定にある「ネット対戦データの削除」から、ご自身でいつでも削除できます。削除は元に戻せません。サーバー側で本人確認ができた場合にだけ実行され、通信できない場合は端末の記録も消さずに中止します。</p>
+<p>消えるもの: サーバー上の全員ランキングの記録（表示名・レート・勝敗）、ロビーの待機・成立マーカー、通報の連続送信を抑える記録、削除の本人確認用のハッシュ値。あわせて、この端末のプレイヤーID、削除用の秘密、全体／今月レート、ネット対戦の勝敗、シーズンメダル、対戦した相手の記録、前回の相手の記録、ブロック一覧も消えます。削除のあとにネット対戦をすると、新しいプレイヤーIDで最初からになります（ブロックも消えているため、以前ブロックした相手と再びマッチする場合があります）。</p>
+<p>残るもの: 図鑑・実績・対戦履歴・表示名などのオフライン記録（対戦履歴は履歴画面で別に消せます）と、ネット対戦ルールへの同意。送信済みの通報記録（あなたが送ったもの、およびあなたに関するもの）は、不正対策のため削除の対象には含まれず、最大90日で自動的に消えます。他のプレイヤーの一時的な待機情報の中にあなたのプレイヤーIDへの参照が残っている場合も、最大で約2分で自動的に消えます。</p>
+<p>アプリ内の削除が使えない事情がある場合は、第10項の連絡先までご連絡ください。記録を特定できる範囲で対応します。対戦相手の端末内に保存された記録や、外部サービスのログは、当方では削除できません。</p>
 
 <h2>8. お子様の利用</h2>
-<p>本アプリは、利用者から年齢や生年月日を取得しません。ネット対戦では、知らない相手と対戦し、表示名や選んだ言葉が相手に表示されます。保護者の方は、この点を踏まえてご利用をご判断ください。</p>
+<p>本アプリは、利用者から年齢や生年月日を取得しません。ネット対戦では、知らない相手と対戦し、表示名や選んだ言葉が相手に表示されます。不適切な表現のフィルターと通報・ブロックはありますが、すべての表現を防げるものではありません。保護者の方は、この点を踏まえてご利用をご判断ください。</p>
 
 <h2>9. ポリシーの変更</h2>
 <p>機能の追加や利用する外部サービスの変更等に応じて、本ポリシーを更新することがあります。重要な変更がある場合は、本ページでお知らせします。</p>
@@ -77,7 +85,7 @@
 
 <h1>Privacy Policy (Prompt Goma)</h1>
 <p>Last updated: December 21, 2026</p>
-<p>"Prompt Goma" (the "App") is a mobile game provided by Knight Fork. No account or login is required. If you only use offline modes such as COM battles, no match or ranking data is sent to our server. Match and ranking data leaves your device only when you use online matches or the global ranking, as described below. However, the App may contact jsDelivr when it loads to fetch the online-match library (Section 3).</p>
+<p>"Prompt Goma" (the "App") is a mobile game provided by Knight Fork. No account or login is required. If you never use online matches or the global ranking and only use offline modes such as COM battles, no match or ranking data is sent to our server. Match and ranking data leaves your device only when you use online matches, the global ranking, reporting, or data deletion, as described below. However, the App may contact jsDelivr when it loads to fetch the online-match library (Section 3), and on a device that already has a player ID it may also contact our server at startup to register the deletion-verification information in Section 1.</p>
 
 <h2>1. Information stored on our server (ranking and lobby)</h2>
 <p>We operate a small server on Cloudflare Workers and Cloudflare KV for the global ranking and for random-match matchmaking (the lobby).</p>
@@ -88,13 +96,17 @@
 <li>Overall rating, monthly rating, and online wins and losses</li>
 <li>Server-side records: the month, last update time, and the times each rating was reached (used to order ties)</li>
 </ul>
-<p>Display names, ratings, and win/loss counts in the ranking are visible to other players. Player IDs are not shown in the ranking. Ranking records do not expire automatically; see Section 7 for deletion requests. Opening the ranking screen sends your player ID to look up your own rank.</p>
-<p><strong>Lobby:</strong> while you are searching for a random match, the following is stored temporarily: your player ID, a temporary Peer ID, your display name (up to 12 characters), waiting and heartbeat timestamps, and a short-lived marker showing that a match was made (the other player's ID and a timestamp). Waiting entries expire automatically within about two minutes, and match markers within about one minute. When an opponent is found, your Peer ID, display name, and player ID are passed to the opponent's device so it can connect.</p>
+<p>Display names, ratings, and win/loss counts in the ranking are visible to other players. Player IDs are not shown in the ranking. Ranking records do not expire automatically, but you can delete them at any time with the in-app "delete online match data" function (Section 7). Opening the ranking screen sends your player ID to look up your own rank.</p>
+<p><strong>Lobby:</strong> while you are searching for a random match, the following is stored temporarily: your player ID, a temporary Peer ID, your display name (up to 12 characters), the player IDs of opponents you have blocked (up to 200, used only to avoid matching you with them and never shown or returned to other players), waiting and heartbeat timestamps, and a short-lived marker showing that a match was made (the other player's ID and a timestamp). Waiting entries expire automatically within about two minutes, and match markers within about one minute. When an opponent is found, your Peer ID, display name, and player ID are passed to the opponent's device so it can connect.</p>
+<p><strong>Deletion verification:</strong> because your player ID is also passed to opponents, the ID alone is not used to verify deletion requests. A random secret generated on your device (not a password you type) is sent to our server over HTTPS, and the server stores only its hash and the registration time, linked to your player ID. The secret itself is not stored on the server. This registration happens when you start an online match and, on a device that already has a player ID, may also happen when the App starts.</p>
+<p><strong>Reports:</strong> only if you report an opponent, the following is sent to and stored on our server: your player ID, the opponent's player ID (when available), the reason you chose (inappropriate name / inappropriate words / other), a snapshot of the opponent's display name (up to 12 characters) and chosen words (up to three, 60 characters each), and the time of the report. If a display name or word looks like personal information (contact details, URLs, long numbers, etc.), the text itself is not stored and is replaced with a note saying so. Reports are used only for us to review the content and consider any necessary action, are not shown to other players, and are deleted automatically within 90 days. To limit repeated reports, your player ID and the time of your last report are also stored briefly (up to one hour).</p>
+<p><strong>Filter for inappropriate names and words:</strong> before an online match starts, your display name and chosen words are checked on your device, and the match cannot start if they contain representative discriminatory, sexual, or violent terms, or patterns that look like personal information (contact details, URLs, long numbers, etc.). Display names are also checked on the server against the same criteria, and matching names are not accepted into the ranking or lobby. This filter is not used in COM or same-device matches. It does not cover every possible inappropriate expression, and there is no mechanism that masks an opponent's name or words after you receive them; please use reporting and blocking (Section 2) for opponents you do not want to play.</p>
 <p>Our server code does not read or store IP addresses. However, Cloudflare may process IP addresses, connection times, and technical information about your device or WebView (such as the user agent) while handling the connection.</p>
 
 <h2>2. Information sent to your opponent in online matches</h2>
-<p>Online matches use WebRTC, connecting devices directly. The following is sent to and shown on your opponent's device: your display name, title, overall and monthly ratings; your chosen words (up to three), top adjustments and style; and gameplay data needed to run the match (stadium, launch direction and power, top positions, angles and spin, the result, and ratings after the match).</p>
+<p>Online matches use WebRTC, connecting devices directly. The following is sent to and shown on your opponent's device: your player ID (so opponents can be identified for blocking and reporting), display name, title, overall and monthly ratings; your chosen words (up to three), top adjustments and style; and gameplay data needed to run the match (stadium, launch direction and power, top positions, angles and spin, the result, and ratings after the match).</p>
 <p>Your opponent's device may store a record of past opponents, including your display name, words, rating, and win/loss results. There is no chat, but display names and words are free text and are visible to your opponent. Please do not put personally identifying information (real name, address, phone number, school, etc.) in your display name or words.</p>
+<p>The first time you use online matches, you must review and agree to the online-match rules (your agreement is stored only on your device). If you block an opponent, their player ID, display name, and the time you blocked them are stored on your device (up to 200 people), and you will no longer be matched with each other in random matches. If a room-code match or the fallback connection reaches a blocked opponent, the App disconnects without starting the match. You can unblock at any time in the safety settings. An opponent on an older version may not send an ID and so may not be blockable (reporting still works).</p>
 
 <h2>3. External services used for connections</h2>
 <p>To establish online matches, the App uses the services below. They may process IP addresses, port numbers, connection times, temporary connection IDs, identifiers corresponding to room codes or waiting slots, WebRTC connection information (SDP and ICE candidates, which include IP addresses), and technical device/WebView information, under their own policies.</p>
@@ -108,21 +120,24 @@
 <p>In a WebRTC connection, network information such as IP addresses is exchanged with the other device. This is necessary for devices to communicate directly.</p>
 
 <h2>4. Information stored only on your device</h2>
-<p>Game data such as your display name, words, ratings, titles, achievements, collections, match history, records of past opponents, settings, and player ID is stored in WebView storage (localStorage) on your device. Except as described in Sections 1 to 3, it is not sent anywhere. Uninstalling the App normally deletes this local data, but ranking records already submitted are not removed by uninstalling (see Section 7).</p>
+<p>Game data such as your display name, words, ratings, titles, achievements, collections, match history, records of past opponents, your most recent opponent (player ID, display name, words, match type, and time), your block list, your agreement to the online-match rules and when you agreed, settings, your player ID, and the deletion secret is stored in WebView storage (localStorage) on your device. Except as described in Sections 1 to 3, it is not sent anywhere. Uninstalling the App normally deletes this local data, but ranking records already submitted are not removed by uninstalling (see Section 7).</p>
 <p>Ghost-match codes and result images or text are shared only when you choose to share or copy them, to the destination you choose. A ghost code contains your chosen words, adjustments, and style.</p>
 
 <h2>5. What we do not collect; ads, analytics, and purchases</h2>
 <p>The App does not collect your real name, address, phone number, email address, date of birth, location (such as GPS), contacts, photos, or camera or microphone data. There are no accounts. We do not use advertising or analytics SDKs or the advertising ID. The Android version offers no in-app purchases. The only permissions requested are internet access and network state.</p>
-<p>We do not use the information we receive for advertising or marketing, and we do not sell it. It is used only for app functionality: showing the ranking, matchmaking, running online matches, and limiting abusive repeated submissions.</p>
+<p>We do not use the information we receive for advertising or marketing, and we do not sell it. It is used only for app functionality: showing the ranking, matchmaking, running online matches, limiting inappropriate names and words, handling reports, applying blocks, verifying data deletion, and limiting abusive repeated submissions.</p>
 
 <h2>6. Security</h2>
 <p>Communication with our server uses HTTPS, signaling uses encrypted WebSocket (WSS), and match data uses encrypted WebRTC. However, some network information exchanged to establish a connection, such as STUN, may not be encrypted, and we cannot guarantee complete security of internet communication. Connection information passing through public signaling services may, by design, be visible to those services or to anyone who knows the same topic or room code.</p>
 
-<h2>7. Deletion requests</h2>
-<p>To request deletion of your global ranking record, please contact us using Section 10. We may ask for your display name, rating, or similar details to identify the record, and we will delete records we can identify. Lobby entries expire automatically within a short time. We cannot delete records stored on an opponent's device or logs held by external services.</p>
+<h2>7. Deleting your data</h2>
+<p>You can delete your online match data yourself at any time from the safety settings in the online-match panel. Deletion cannot be undone. It runs only when the server can verify that the record is yours; if there is no connection, it stops without deleting the records on your device.</p>
+<p>What is deleted: your global ranking record on the server (display name, ratings, wins and losses), lobby waiting and match markers, the record used to limit repeated reports, and the deletion-verification hash. On your device, your player ID, deletion secret, overall and monthly ratings, online wins and losses, season medals, records of past opponents, your most recent opponent, and your block list are also deleted. If you play online again after deleting, you start over with a new player ID (and because your blocks are also gone, you may be matched again with someone you had blocked).</p>
+<p>What remains: offline records such as collections, achievements, match history, and your display name (match history can be deleted separately on the history screen), and your agreement to the online-match rules. Report records already sent (both reports you sent and reports about you) are not included in deletion, for abuse-prevention reasons, and are deleted automatically within 90 days. Any reference to your player ID inside another player's temporary waiting entry also expires automatically within about two minutes.</p>
+<p>If you cannot use the in-app deletion, please contact us using Section 10 and we will help as far as we can identify the record. We cannot delete records stored on an opponent's device or logs held by external services.</p>
 
 <h2>8. Children</h2>
-<p>The App does not ask for age or date of birth. In online matches you may play against strangers, and your display name and chosen words are shown to them. Parents and guardians should keep this in mind.</p>
+<p>The App does not ask for age or date of birth. In online matches you may play against strangers, and your display name and chosen words are shown to them. A filter for inappropriate expressions and reporting and blocking are available, but they cannot prevent every expression. Parents and guardians should keep this in mind.</p>
 
 <h2>9. Changes</h2>
 <p>We may update this policy when features or external services change. Significant changes will be announced on this page.</p>
