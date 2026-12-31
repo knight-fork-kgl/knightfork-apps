@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<title>おでこにポン！｜額にかざして当てるパーティゲーム</title>
+<meta name="description" content="スマホを額にかざすだけ。お題を見たみんながヒントを出し、かざした人が当てる。その場で盛り上がるパーティゲーム。登録不要・無料。">
+<meta property="og:title" content="おでこにポン！｜額にかざして当てるパーティゲーム">
+<meta property="og:description" content="かざす姿が、そのまま面白い。集まりで開くパーティゲーム。">
+<meta property="og:type" content="website">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; }
+  body { font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif; background:#fff6e9; color:#3d2c1e; min-height:100vh; }
+  .wrap { max-width:560px; margin:0 auto; padding:22px 16px 40px; }
+  .card { background:#fff; border-radius:24px; box-shadow:0 10px 28px rgba(61,44,30,.12); padding:26px 20px; }
+  h1 { text-align:center; font-size:36px; color:#e86a17; letter-spacing:.03em; }
+  .sub { text-align:center; margin-top:10px; font-size:15px; line-height:1.75; color:#7a5f49; }
+  .howto { margin:18px 0 4px; background:#fff3df; border-radius:16px; padding:14px 16px; font-size:14.5px; line-height:1.9; }
+  .howto b { color:#e86a17; }
+  .deck { display:block; width:100%; text-align:left; padding:16px; margin-top:12px; border:2px solid #f3ddba; border-radius:16px; background:#fffdf8; font-size:18px; font-weight:700; color:#3d2c1e; cursor:pointer; }
+  .deck span { display:block; font-size:13px; font-weight:400; color:#9a7f63; margin-top:3px; }
+  .deck:active { background:#ffedc9; border-color:#e86a17; }
+  .btn { display:block; width:100%; margin-top:20px; padding:16px; border:none; border-radius:999px; background:#e86a17; color:#fff; font-size:18px; font-weight:700; cursor:pointer; box-shadow:0 6px 0 #b54f0c; }
+  .btn:active { transform:translateY(3px); box-shadow:0 3px 0 #b54f0c; }
+  .btn.ghost { background:#fff; color:#e86a17; border:2px solid #e86a17; box-shadow:none; }
+  .hidden { display:none !important; }
+  /* プレイ画面 */
+  #screen-play { position:fixed; inset:0; background:#243b53; color:#fff; display:flex; flex-direction:column; }
+  #screen-play.good { background:#1e7d46; }
+  #screen-play.pass { background:#8a5a13; }
+  .p-top { display:flex; justify-content:space-between; align-items:center; padding:14px 18px; font-size:17px; font-weight:700; }
+  .timerbar { height:10px; background:rgba(255,255,255,.25); }
+  .timerbar i { display:block; height:100%; background:#ffd166; }
+  .p-word { flex:1; display:flex; align-items:center; justify-content:center; text-align:center; font-size:min(15vw,72px); font-weight:900; line-height:1.25; padding:10px; }
+  .p-hint { text-align:center; padding:0 12px 8px; font-size:14px; opacity:.85; }
+  .p-zones { display:flex; gap:10px; padding:12px; }
+  .zone { flex:1; padding:20px 0; border-radius:16px; border:none; font-size:19px; font-weight:800; cursor:pointer; }
+  .zone.ok { background:#2fbf71; color:#fff; }
+  .zone.ng { background:#f2b134; color:#3d2c1e; }
+  .big-center { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; text-align:center; padding:20px; }
+  .big-center .num { font-size:88px; font-weight:900; }
+  .r-score { text-align:center; font-size:20px; margin-top:6px; }
+  .r-score b { font-size:52px; color:#e86a17; }
+  .r-list { margin-top:14px; font-size:15px; line-height:2; text-align:center; }
+  .mini { margin-top:14px; font-size:12.5px; color:#a68a6c; line-height:1.7; text-align:center; }
+  footer { text-align:center; margin-top:20px; font-size:12px; color:#b39b7d; }
+  footer a { color:#e86a17; }
+</style>
+</head>
+<body>
+<div class="wrap" id="main-wrap">
+
+  <section id="screen-home" class="card">
+    <h1>おでこにポン！</h1>
+    <p class="sub">スマホを額にかざすだけ。<br>お題を見たみんながヒントを出して、<br>かざした人が当てるゲームです。</p>
+    <div class="howto">
+      遊び方<br>
+      <b>1.</b> お題のセットを選んでスタート<br>
+      <b>2.</b> スマホを額にかざす（画面はみんなの方へ）<br>
+      <b>3.</b> 当たったら画面の下半分をタップ、パスは上半分をタップ<br>
+      <b>4.</b> 制限時間は60秒。当てた数を競おう
+    </div>
+    <div id="decks"></div>
+    <p class="mini">登録不要・無料・その場の全員で遊べます。<br>かざしている姿が、そのまま写真と動画になります。</p>
+  </section>
+
+  <section id="screen-result" class="card hidden">
+    <h1>結果</h1>
+    <p class="r-score">当てた数 <b id="r-count">0</b> 個</p>
+    <div class="r-list" id="r-list"></div>
+    <button class="btn" id="btn-share">Xで結果をポストする</button>
+    <button class="btn ghost" id="btn-home">セットを選び直す</button>
+    <p class="mini">次は別の人がかざす番。1台で順番に回せます。</p>
+  </section>
+
+  <footer>
+    Knight Fork のアプリ置き場<br>
+    <a href="https://knight-fork-kgl.github.io/knightfork-apps/">ほかのアプリも見る</a>
+  </footer>
+</div>
+
+<!-- プレイ画面（全画面） -->
+<section id="screen-play" class="hidden">
+  <div class="p-top"><span id="p-deck"></span><span id="p-score">0個</span><span id="p-time">60</span></div>
+  <div class="timerbar"><i id="p-bar" style="width:100%"></i></div>
+  <div class="big-center hidden" id="p-ready">
+    <div>額にかざしてね</div>
+    <div class="num" id="p-count">3</div>
+  </div>
+  <div class="p-word" id="p-word"></div>
+  <div class="p-hint" id="p-hint">下半分タップ＝正解／上半分タップ＝パス（傾け操作にも対応）</div>
+  <div class="p-zones">
+    <button class="zone ng" id="z-pass">パス</button>
+    <button class="zone ok" id="z-ok">正解！</button>
+  </div>
+</section>
+
+<script>
+const DECKS = {
+  newyear: { name:"お正月", sub:"年末年始の集まり向け", words:["お年玉","門松","初詣","おせち","鏡餅","年越しそば","福袋","書き初め","羽子板","除夜の鐘","初夢","獅子舞","かるた","お雑煮","紅白歌合戦","凧あげ","七草がゆ","鏡開き","年賀状","カウントダウン"] },
+  food:    { name:"たべもの", sub:"みんな知ってるものだけ", words:["たこ焼き","ラーメン","寿司","カレーライス","ハンバーガー","アイスクリーム","プリン","おにぎり","ピザ","餃子","焼きそば","パンケーキ","唐揚げ","みそ汁","チョコレート","ポテトチップス","納豆","うどん","オムライス","肉じゃが"] },
+  animal:  { name:"どうぶつ", sub:"鳴き声と動きで伝わる", words:["パンダ","ペンギン","ライオン","うさぎ","カンガルー","フクロウ","キリン","ゾウ","たぬき","ペリカン","コアラ","シマウマ","ゴリラ","ハリネズミ","フラミンゴ","カピバラ","レッサーパンダ","ワニ","クジラ","モグラ"] },
+  sports:  { name:"スポーツ", sub:"動きのマネが決め手", words:["サッカー","野球","テニス","水泳","ボクシング","スキー","ゴルフ","バレーボール","相撲","スケート","卓球","マラソン","柔道","サーフィン","バスケットボール","弓道","フェンシング","ボルダリング","カーリング","ラグビー"] },
+  job:     { name:"おしごと", sub:"その人になりきって", words:["医者","消防士","警察官","先生","大工","美容師","パイロット","農家","歌手","コック","運転手","看護師","郵便屋さん","芸人","画家","漁師","弁護士","花屋","パン屋","宇宙飛行士"] }
+};
+
+let deck = null, queue = [], qi = 0, hits = [], timeLeft = 60, timer = null, playing = false, lastTilt = 0;
+
+const $ = id => document.getElementById(id);
+const deckBox = $("decks");
+Object.entries(DECKS).forEach(([key, d]) => {
+  const b = document.createElement("button");
+  b.className = "deck";
+  b.innerHTML = d.name + "<span>" + d.sub + "（" + d.words.length + "問）</span>";
+  b.onclick = () => startGame(key);
+  deckBox.appendChild(b);
+});
+
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+
+async function startGame(key){
+  deck = DECKS[key];
+  queue = shuffle([...deck.words]); qi = 0; hits = []; timeLeft = 60;
+  $("main-wrap").classList.add("hidden");
+  $("screen-result").classList.add("hidden");
+  $("screen-home").classList.remove("hidden");
+  const play = $("screen-play");
+  play.classList.remove("hidden","good","pass");
+  $("p-deck").textContent = deck.name;
+  $("p-score").textContent = "0個";
+  $("p-time").textContent = timeLeft;
+  $("p-bar").style.width = "100%";
+  $("p-word").textContent = "";
+  $("p-ready").classList.remove("hidden");
+  // 傾け操作の許可（iOSなど）
+  if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === "function") {
+    try { await DeviceOrientationEvent.requestPermission(); } catch(e) {}
+  }
+  window.addEventListener("deviceorientation", onTilt);
+  let c = 3;
+  $("p-count").textContent = c;
+  const cd = setInterval(() => {
+    c--;
+    if (c > 0) { $("p-count").textContent = c; }
+    else {
+      clearInterval(cd);
+      $("p-ready").classList.add("hidden");
+      playing = true;
+      nextWord();
+      timer = setInterval(tick, 1000);
+    }
+  }, 800);
+}
+
+function nextWord(){
+  if (qi >= queue.length) { endGame(); return; }
+  $("p-word").textContent = queue[qi];
+}
+function flash(cls){
+  const play = $("screen-play");
+  play.classList.add(cls);
+  setTimeout(() => play.classList.remove(cls), 250);
+}
+function judge(ok){
+  if (!playing) return;
+  if (ok) { hits.push(queue[qi]); flash("good"); }
+  else { flash("pass"); }
+  qi++;
+  $("p-score").textContent = hits.length + "個";
+  nextWord();
+}
+function tick(){
+  timeLeft--;
+  $("p-time").textContent = timeLeft;
+  $("p-bar").style.width = (timeLeft/60*100) + "%";
+  if (timeLeft <= 0) endGame();
+}
+function endGame(){
+  playing = false;
+  clearInterval(timer);
+  window.removeEventListener("deviceorientation", onTilt);
+  $("screen-play").classList.add("hidden");
+  $("main-wrap").classList.remove("hidden");
+  $("screen-home").classList.add("hidden");
+  $("screen-result").classList.remove("hidden");
+  $("r-count").textContent = hits.length;
+  $("r-list").innerHTML = hits.length
+    ? "当てたお題<br>" + hits.map(w => "・" + w).join("<br>")
+    : "今回は0個。ヒント役の腕が試されます。";
+  const text = "「おでこにポン！」で" + hits.length + "個当てました（" + deck.name + "セット）。額にかざして当てるパーティゲーム #おでこにポン";
+  $("btn-share").onclick = () => {
+    window.open("https://x.com/intent/post?text=" + encodeURIComponent(text) + "&url=" + encodeURIComponent(location.href), "_blank");
+  };
+}
+function onTilt(e){
+  if (!playing || e.beta === null) return;
+  const now = Date.now();
+  if (now - lastTilt < 1200) return;
+  // 額にかざした状態（縦持ち・画面が外向き）を想定: 手前に倒す=正解、上へ=パス
+  if (e.beta < -35) { lastTilt = now; judge(true); }
+  else if (e.beta > 55) { lastTilt = now; judge(false); }
+}
+$("z-ok").onclick = () => judge(true);
+$("z-pass").onclick = () => judge(false);
+$("btn-home").onclick = () => {
+  $("screen-result").classList.add("hidden");
+  $("screen-home").classList.remove("hidden");
+};
+</script>
+</body>
+</html>
