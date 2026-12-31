@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>バレる冷蔵庫｜冷蔵庫の中身であなたがバレる診断</title>
-<meta name="description" content="10の質問に答えるだけ。冷蔵庫の中身から、あなたの暮らしぶりがバレます。決め手は1つ。">
-<meta property="og:title" content="バレる冷蔵庫｜冷蔵庫の中身であなたがバレる診断">
-<meta property="og:description" content="10の質問で、あなたの暮らしがバレる。決め手は1つだけ。">
+<title>冷蔵庫の本音｜うちの冷蔵庫が全部しゃべる診断</title>
+<meta name="description" content="毎日開け閉めされる冷蔵庫には、全部バレています。10の質問に答えると、冷蔵庫があなたのことをしゃべり始めます。">
+<meta property="og:title" content="冷蔵庫の本音｜うちの冷蔵庫が全部しゃべる診断">
+<meta property="og:description" content="冷蔵庫があなたのことをしゃべる診断。決め手発言つき。">
 <meta property="og:type" content="website">
 <style>
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -48,10 +48,10 @@
   <!-- スタート画面 -->
   <section id="screen-start" class="card">
     <div class="fridge"><div class="items">🥚🥛<br>🍮🥬</div></div>
-    <h1>バレる冷蔵庫</h1>
-    <p class="sub">冷蔵庫の中身は、暮らしぶりそのもの。<br>10の質問に答えるだけで、<br>あなたのタイプがバレます。</p>
-    <span class="badge">決め手は1つだけ。それでバレる</span>
-    <button class="btn" id="btn-start">冷蔵庫を開ける</button>
+    <h1>冷蔵庫の本音</h1>
+    <p class="sub">毎日開け閉めされる冷蔵庫には、<br>全部バレています。<br>10の質問に答えると、冷蔵庫が<br>あなたのことをしゃべり始めます。</p>
+    <span class="badge">語り手は、冷蔵庫本人です</span>
+    <button class="btn" id="btn-start">冷蔵庫に聞いてみる</button>
     <p class="mini">登録不要・無料・約1分</p>
   </section>
 
@@ -65,16 +65,17 @@
 
   <!-- 結果画面 -->
   <section id="screen-result" class="card hidden">
-    <div class="result-type">あなたの冷蔵庫は</div>
+    <div class="result-type">冷蔵庫が、こう言いました</div>
     <div class="result-name" id="r-name"></div>
     <div class="decisive">
-      <div class="label">バレた決め手はこれ</div>
+      <div class="label">冷蔵庫が一番言いたいのはこれ</div>
       <div class="text" id="r-decisive"></div>
     </div>
+    <p class="desc" id="r-voice" style="background:#eef8fb;border-radius:16px;padding:14px 16px;margin-bottom:14px;"></p>
     <p class="desc" id="r-desc"></p>
     <button class="btn share" id="btn-share">Xで結果をポストする</button>
-    <button class="btn again" id="btn-again">もう一度開ける</button>
-    <p class="mini">友だちの冷蔵庫も開けてみよう。<br>たぶん、あの人のアレが決め手です。</p>
+    <button class="btn again" id="btn-again">もう一度聞く</button>
+    <p class="mini">友だちの家の冷蔵庫にも、聞いてみよう。<br>たぶん、あの家の冷蔵庫も言いたいことがあります。</p>
   </section>
 
   <footer>
@@ -85,12 +86,12 @@
 
 <script>
 const TYPES = {
-  jikka:   { name:"実家バレバレ型", desc:"冷蔵庫が実家の分室になっています。タッパーの中身は聞かなくてもだいたい分かりますし、調味料の顔ぶれまで実家とおそろい。一人暮らしの皮をかぶっていますが、冷蔵庫が全部しゃべっています。" },
-  hitori:  { name:"一人暮らし戦士型", desc:"納豆・卵・ウインナーの鉄壁ローテーションで生き抜くタイプ。無駄は一切なく、足りないものはその日に買う。冷蔵庫は小さいけれど、回転率では誰にも負けません。" },
-  combini: { name:"冷蔵庫スカスカ型", desc:"冷蔵庫はほぼ保冷庫。主食はコンビニ、冷蔵庫の主はペットボトルと保冷剤です。潔いと言えば潔い。でもたまには何か入れてあげてください、冷蔵庫が寂しがっています。" },
-  gachi:   { name:"料理ガチ勢型", desc:"出汁は仕込むもの、調味料は育てるもの。冷蔵庫の中に小さな厨房ができています。ラベルと日付の管理まで完璧で、もはや趣味の域を超えています。周りはもう気づいています。" },
-  fossil:  { name:"化石発掘型", desc:"冷蔵庫の奥地に、年代物の何かが眠っています。本人も覚えていないタッパーが、静かに時を重ねているタイプ。開けるたびに小さな考古学が始まります。次に開ける時は、勇気を持って。" },
-  health:  { name:"健康意識高い型", desc:"無糖・高タンパク・ヨーグルト完備。冷蔵庫がそのまま意識の高さを物語っています。たまに並ぶご褒美スイーツとの落差まで含めて、とても人間らしいバランスです。" }
+  jikka:   { voice:"「あのさ、私の中身、ほぼ実家だよね。タッパーを開けたらお母さんの煮物。……私、こっちの家の冷蔵庫のはずなんだけど。」", name:"実家バレバレ型", desc:"冷蔵庫が実家の分室になっています。タッパーの中身は聞かなくてもだいたい分かりますし、調味料の顔ぶれまで実家とおそろい。一人暮らしの皮をかぶっていますが、冷蔵庫が全部しゃべっています。" },
+  hitori:  { voice:"「納豆、卵、ウインナー。またこの3人。でも回転は早いんだよな。無駄がないのは認める。」", name:"一人暮らし戦士型", desc:"納豆・卵・ウインナーの鉄壁ローテーションで生き抜くタイプ。無駄は一切なく、足りないものはその日に買う。冷蔵庫は小さいけれど、回転率では誰にも負けません。" },
+  combini: { voice:"「私、ただの箱だと思われてない？ 中身はペットボトルだけ。たまには何か入れてよ。」", name:"冷蔵庫スカスカ型", desc:"冷蔵庫はほぼ保冷庫。主食はコンビニ、冷蔵庫の主はペットボトルと保冷剤です。潔いと言えば潔い。でもたまには何か入れてあげてください、冷蔵庫が寂しがっています。" },
+  gachi:   { voice:"「出汁にラベルと日付……私の中、厨房なの？ あと、ハーブで1段埋まってるの、そろそろ何とかして。」", name:"料理ガチ勢型", desc:"出汁は仕込むもの、調味料は育てるもの。冷蔵庫の中に小さな厨房ができています。ラベルと日付の管理まで完璧で、もはや趣味の域を超えています。周りはもう気づいています。" },
+  fossil:  { voice:"「奥のタッパー、あれ何年もの？ 私ももう覚えてない。本人も覚えてないでしょ。」", name:"化石発掘型", desc:"冷蔵庫の奥地に、年代物の何かが眠っています。本人も覚えていないタッパーが、静かに時を重ねているタイプ。開けるたびに小さな考古学が始まります。次に開ける時は、勇気を持って。" },
+  health:  { voice:"「無糖、ヨーグルト、プロテイン。意識が高いのは分かった。たまに奥で溶けてるアイスのことは、黙っててあげる。」", name:"健康意識高い型", desc:"無糖・高タンパク・ヨーグルト完備。冷蔵庫がそのまま意識の高さを物語っています。たまに並ぶご褒美スイーツとの落差まで含めて、とても人間らしいバランスです。" }
 };
 
 const QUESTIONS = [
@@ -189,9 +190,10 @@ function result(){
   });
   $("r-name").textContent = TYPES[winner].name;
   $("r-decisive").textContent = "「" + best.text + "」";
+  $("r-voice").textContent = TYPES[winner].voice;
   $("r-desc").textContent = TYPES[winner].desc;
   const url = location.href;
-  const text = "私の冷蔵庫は『" + TYPES[winner].name + "』でした。決め手は「" + best.text + "」。冷蔵庫の中身でバレる診断 #バレる冷蔵庫";
+  const text = "うちの冷蔵庫がしゃべりました。私は『" + TYPES[winner].name + "』らしいです。冷蔵庫の決め手発言は「" + best.text + "」。 #冷蔵庫の本音";
   $("btn-share").onclick = () => {
     window.open("https://x.com/intent/post?text=" + encodeURIComponent(text) + "&url=" + encodeURIComponent(url), "_blank");
   };
