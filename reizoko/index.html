@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>バレる冷蔵庫｜冷蔵庫の中身であなたがバレる診断</title>
+<meta name="description" content="10の質問に答えるだけ。冷蔵庫の中身から、あなたの暮らしぶりがバレます。決め手は1つ。">
+<meta property="og:title" content="バレる冷蔵庫｜冷蔵庫の中身であなたがバレる診断">
+<meta property="og:description" content="10の質問で、あなたの暮らしがバレる。決め手は1つだけ。">
+<meta property="og:type" content="website">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif; background:linear-gradient(180deg,#dff4fb 0%,#f4fbff 60%,#fff7e6 100%); color:#23404d; min-height:100vh; }
+  .wrap { max-width:520px; margin:0 auto; padding:24px 18px 48px; }
+  .card { background:#fff; border-radius:24px; box-shadow:0 10px 30px rgba(35,64,77,.12); padding:28px 22px; }
+  .fridge { width:150px; height:210px; margin:6px auto 14px; background:linear-gradient(180deg,#bfe9f7 0 38%,#a5ddf2 38% 39.5%,#cdeefb 39.5% 100%); border:4px solid #7cc4de; border-radius:18px; position:relative; }
+  .fridge::before { content:""; position:absolute; right:14px; top:26px; width:8px; height:34px; border-radius:4px; background:#7cc4de; }
+  .fridge::after { content:""; position:absolute; right:14px; top:96px; width:8px; height:52px; border-radius:4px; background:#7cc4de; }
+  .fridge .items { position:absolute; left:12px; top:16px; font-size:26px; line-height:1.5; }
+  h1 { text-align:center; font-size:34px; letter-spacing:.04em; color:#12809e; }
+  .sub { text-align:center; margin-top:8px; font-size:15px; line-height:1.7; color:#4a6a76; }
+  .badge { display:block; width:fit-content; margin:16px auto 0; background:#ffdf5d; color:#6b5200; font-weight:700; font-size:13px; padding:6px 14px; border-radius:999px; }
+  .btn { display:block; width:100%; margin-top:22px; padding:16px; border:none; border-radius:999px; background:#12a5c9; color:#fff; font-size:18px; font-weight:700; cursor:pointer; box-shadow:0 6px 0 #0b7d99; }
+  .btn:active { transform:translateY(3px); box-shadow:0 3px 0 #0b7d99; }
+  .btn.share { background:#000; box-shadow:0 6px 0 #333; }
+  .btn.again { background:#fff; color:#12809e; border:2px solid #12a5c9; box-shadow:none; }
+  .progress { height:10px; background:#e3f2f7; border-radius:99px; overflow:hidden; margin-bottom:18px; }
+  .progress i { display:block; height:100%; background:#12a5c9; border-radius:99px; transition:width .3s; }
+  .qnum { font-size:13px; font-weight:700; color:#12a5c9; letter-spacing:.1em; }
+  .qtext { font-size:21px; font-weight:700; line-height:1.55; margin:8px 0 18px; }
+  .choice { display:block; width:100%; text-align:left; padding:15px 16px; margin-bottom:11px; border:2px solid #d8edf4; border-radius:16px; background:#f7fcfe; font-size:16px; line-height:1.5; color:#23404d; cursor:pointer; }
+  .choice:active { background:#dff4fb; border-color:#12a5c9; }
+  .result-type { text-align:center; font-size:15px; font-weight:700; color:#e08a00; letter-spacing:.12em; }
+  .result-name { text-align:center; font-size:32px; font-weight:900; color:#12809e; line-height:1.35; margin:6px 0 4px; }
+  .decisive { margin:18px 0; background:#fff7d6; border:2px dashed #e8b93c; border-radius:16px; padding:16px; }
+  .decisive .label { font-size:12px; font-weight:700; color:#a67c00; letter-spacing:.1em; }
+  .decisive .text { font-size:18px; font-weight:700; margin-top:5px; line-height:1.55; }
+  .desc { font-size:15.5px; line-height:1.85; color:#33525f; }
+  .mini { margin-top:16px; font-size:13px; color:#7b97a1; line-height:1.7; text-align:center; }
+  .hidden { display:none; }
+  footer { text-align:center; margin-top:22px; font-size:12px; color:#8aa5ae; }
+  footer a { color:#12809e; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- スタート画面 -->
+  <section id="screen-start" class="card">
+    <div class="fridge"><div class="items">🥚🥛<br>🍮🥬</div></div>
+    <h1>バレる冷蔵庫</h1>
+    <p class="sub">冷蔵庫の中身は、暮らしぶりそのもの。<br>10の質問に答えるだけで、<br>あなたのタイプがバレます。</p>
+    <span class="badge">決め手は1つだけ。それでバレる</span>
+    <button class="btn" id="btn-start">冷蔵庫を開ける</button>
+    <p class="mini">登録不要・無料・約1分</p>
+  </section>
+
+  <!-- 質問画面 -->
+  <section id="screen-quiz" class="card hidden">
+    <div class="progress"><i id="bar" style="width:0%"></i></div>
+    <div class="qnum" id="qnum">Q1 / 10</div>
+    <div class="qtext" id="qtext"></div>
+    <div id="choices"></div>
+  </section>
+
+  <!-- 結果画面 -->
+  <section id="screen-result" class="card hidden">
+    <div class="result-type">あなたの冷蔵庫は</div>
+    <div class="result-name" id="r-name"></div>
+    <div class="decisive">
+      <div class="label">バレた決め手はこれ</div>
+      <div class="text" id="r-decisive"></div>
+    </div>
+    <p class="desc" id="r-desc"></p>
+    <button class="btn share" id="btn-share">Xで結果をポストする</button>
+    <button class="btn again" id="btn-again">もう一度開ける</button>
+    <p class="mini">友だちの冷蔵庫も開けてみよう。<br>たぶん、あの人のアレが決め手です。</p>
+  </section>
+
+  <footer>
+    Knight Fork のアプリ置き場<br>
+    <a href="https://knight-fork-kgl.github.io/knightfork-apps/">ほかのアプリも見る</a>
+  </footer>
+</div>
+
+<script>
+const TYPES = {
+  jikka:   { name:"実家バレバレ型", desc:"冷蔵庫が実家の分室になっています。タッパーの中身は聞かなくてもだいたい分かりますし、調味料の顔ぶれまで実家とおそろい。一人暮らしの皮をかぶっていますが、冷蔵庫が全部しゃべっています。" },
+  hitori:  { name:"一人暮らし戦士型", desc:"納豆・卵・ウインナーの鉄壁ローテーションで生き抜くタイプ。無駄は一切なく、足りないものはその日に買う。冷蔵庫は小さいけれど、回転率では誰にも負けません。" },
+  combini: { name:"冷蔵庫スカスカ型", desc:"冷蔵庫はほぼ保冷庫。主食はコンビニ、冷蔵庫の主はペットボトルと保冷剤です。潔いと言えば潔い。でもたまには何か入れてあげてください、冷蔵庫が寂しがっています。" },
+  gachi:   { name:"料理ガチ勢型", desc:"出汁は仕込むもの、調味料は育てるもの。冷蔵庫の中に小さな厨房ができています。ラベルと日付の管理まで完璧で、もはや趣味の域を超えています。周りはもう気づいています。" },
+  fossil:  { name:"化石発掘型", desc:"冷蔵庫の奥地に、年代物の何かが眠っています。本人も覚えていないタッパーが、静かに時を重ねているタイプ。開けるたびに小さな考古学が始まります。次に開ける時は、勇気を持って。" },
+  health:  { name:"健康意識高い型", desc:"無糖・高タンパク・ヨーグルト完備。冷蔵庫がそのまま意識の高さを物語っています。たまに並ぶご褒美スイーツとの落差まで含めて、とても人間らしいバランスです。" }
+};
+
+const QUESTIONS = [
+  { q:"冷蔵庫を開けて、いちばん手前にあるのは？", choices:[
+    { t:"昨日の残りのおかず（タッパー入り）", p:{jikka:2} },
+    { t:"納豆と卵", p:{hitori:2} },
+    { t:"ペットボトルのお茶だけ", p:{combini:2} },
+    { t:"自家製ドレッシングの瓶", p:{gachi:2} } ]},
+  { q:"卵はどうやって買う？", choices:[
+    { t:"10個パックを実家からもらってくる", p:{jikka:2} },
+    { t:"6個パック。なくなりかけたら買う", p:{hitori:2} },
+    { t:"買わない。コンビニでゆで卵", p:{combini:2} },
+    { t:"平飼い卵を、産地を見て選ぶ", p:{gachi:2} } ]},
+  { q:"冷蔵庫の謎タッパー、中身は？", choices:[
+    { t:"母の煮物。いつのものかは聞くな", p:{jikka:1, fossil:1} },
+    { t:"先週のカレーの残り", p:{hitori:1, fossil:1} },
+    { t:"タッパー自体が家にない", p:{combini:2} },
+    { t:"仕込んだ出汁。ラベルと日付つき", p:{gachi:2} } ]},
+  { q:"調味料はどれくらいある？", choices:[
+    { t:"実家と同じ顔ぶれが全部そろっている", p:{jikka:2} },
+    { t:"醤油・味噌・マヨの3点セット", p:{hitori:2} },
+    { t:"コンビニでもらった小袋だけ", p:{combini:2} },
+    { t:"ハーブとスパイスで1段埋まっている", p:{gachi:2} } ]},
+  { q:"正直に答えて。賞味期限切れのもの、ある？", choices:[
+    { t:"ある。奥のはもはや化石", p:{fossil:3} },
+    { t:"たまに。見つけたらまず嗅ぐ", p:{hitori:1, fossil:1} },
+    { t:"そもそも何も入っていない", p:{combini:2} },
+    { t:"ない。ちゃんと管理している", p:{gachi:1, health:1} } ]},
+  { q:"冷蔵庫の飲み物の主役は？", choices:[
+    { t:"実家から届いた麦茶", p:{jikka:2} },
+    { t:"牛乳と野菜ジュース", p:{hitori:1, health:1} },
+    { t:"エナジードリンク", p:{combini:1, fossil:1} },
+    { t:"無糖の炭酸水", p:{health:2} } ]},
+  { q:"冷凍庫を開けると何が出てくる？", choices:[
+    { t:"実家の餃子と作り置き", p:{jikka:2} },
+    { t:"冷凍うどんとアイス", p:{hitori:2} },
+    { t:"保冷剤だけ", p:{combini:2} },
+    { t:"小分けした出汁と香味野菜", p:{gachi:2} } ]},
+  { q:"買い物のスタイルは？", choices:[
+    { t:"実家に帰ったついでにもらってくる", p:{jikka:2} },
+    { t:"週1回、まとめ買い", p:{hitori:1, gachi:1} },
+    { t:"ほぼ毎日コンビニ", p:{combini:2} },
+    { t:"スーパーと直売所を使い分ける", p:{gachi:2} } ]},
+  { q:"ドアポケットの主役は？", choices:[
+    { t:"チューブ調味料。実家とおそろい", p:{jikka:2} },
+    { t:"焼肉のタレとポン酢", p:{hitori:2} },
+    { t:"空っぽ", p:{combini:2} },
+    { t:"プロテインドリンクと無糖ヨーグルト", p:{health:2} } ]},
+  { q:"あなたの冷蔵庫、いちばん近いのは？", choices:[
+    { t:"実家の分室", p:{jikka:2} },
+    { t:"回転寿司のように回る倉庫", p:{hitori:2} },
+    { t:"ほぼ飾り。たまに冷やすだけ", p:{combini:1, fossil:1} },
+    { t:"小さな厨房", p:{gachi:1, health:1} } ]}
+];
+
+let idx = 0;
+let scores = {};
+let picked = []; // {text, points}
+
+const $ = id => document.getElementById(id);
+
+function show(id){
+  ["screen-start","screen-quiz","screen-result"].forEach(s => $(s).classList.toggle("hidden", s !== id));
+}
+function start(){
+  idx = 0; scores = {}; picked = [];
+  Object.keys(TYPES).forEach(k => scores[k] = 0);
+  show("screen-quiz"); renderQ();
+}
+function renderQ(){
+  const item = QUESTIONS[idx];
+  $("qnum").textContent = "Q" + (idx+1) + " / " + QUESTIONS.length;
+  $("bar").style.width = (idx / QUESTIONS.length * 100) + "%";
+  $("qtext").textContent = item.q;
+  const box = $("choices"); box.innerHTML = "";
+  item.choices.forEach(c => {
+    const b = document.createElement("button");
+    b.className = "choice"; b.textContent = c.t;
+    b.onclick = () => {
+      Object.entries(c.p).forEach(([k,v]) => scores[k] += v);
+      picked.push({ text:c.t, points:c.p });
+      idx++;
+      if (idx < QUESTIONS.length) renderQ(); else result();
+    };
+    box.appendChild(b);
+  });
+}
+function result(){
+  show("screen-result");
+  const winner = Object.entries(scores).sort((a,b) => b[1]-a[1])[0][0];
+  // 決め手: 勝ちタイプへの得点が一番大きかった回答
+  let best = null, bestVal = -1;
+  picked.forEach(p => {
+    const v = p.points[winner] || 0;
+    if (v > bestVal) { bestVal = v; best = p; }
+  });
+  $("r-name").textContent = TYPES[winner].name;
+  $("r-decisive").textContent = "「" + best.text + "」";
+  $("r-desc").textContent = TYPES[winner].desc;
+  const url = location.href;
+  const text = "私の冷蔵庫は『" + TYPES[winner].name + "』でした。決め手は「" + best.text + "」。冷蔵庫の中身でバレる診断 #バレる冷蔵庫";
+  $("btn-share").onclick = () => {
+    window.open("https://x.com/intent/post?text=" + encodeURIComponent(text) + "&url=" + encodeURIComponent(url), "_blank");
+  };
+}
+$("btn-start").onclick = start;
+$("btn-again").onclick = () => show("screen-start");
+</script>
+</body>
+</html>
